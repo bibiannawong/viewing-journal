@@ -348,3 +348,9 @@ label.f { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var
 .pp-works { padding: 6px 0 14px 38px; display: grid; gap: 8px; }
 .pp-strip { grid-auto-columns: 96px; }
 .pp-strip .name { font-size: 13px; }
+
+/* upcoming schedule: one card per day, swipe sideways */
+.sched { display: grid; grid-auto-flow: column; grid-auto-columns: min(84%, 320px); grid-template-columns: none; gap: 12px;
+  overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding: 2px 2px 10px; scrollbar-width: thin; }
+.sched > .sched-day { scroll-snap-align: start; min-width: 0; background: var(--card); border-radius: var(--r); padding: 14px; box-shadow: var(--shadow); align-content: start; }
+.sched-day h3 { color: var(--red); }

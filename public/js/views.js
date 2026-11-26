@@ -64,7 +64,9 @@ export async function homeView(view, ctx) {
       <div class="row" style="justify-content:center"><button class="btn primary" data-action="quick-log" type="button">${icon('plus')} Log a watch</button><a class="btn" href="#/data">Import from Google Docs</a></div>
     </div>` : ''}
     <section class="section" id="upnext" ${empty ? 'hidden' : ''}><div class="spread"><h2>Up next to watch</h2></div><div class="strip un-strip"><div class="loading" style="grid-column:1/-1">Checking your shows for new episodes…</div></div></section>
-    <section class="section" id="sched" hidden><div class="spread"><h2>Upcoming schedule</h2><button class="btn small ghost" id="schedmore" type="button" hidden>See more</button></div><div class="sched"></div></section>
+    <section class="section" id="sched" hidden><div class="spread"><div><h2>Upcoming schedule</h2><span class="tiny" id="schedrange"></span></div>
+      <div class="row" style="gap:6px"><button class="btn small icon" id="schedprev" type="button" aria-label="Earlier days">${icon('back')}</button><button class="btn small icon" id="schednext" type="button" aria-label="Later days">${icon('next')}</button><button id="schedmore" type="button" hidden></button></div></div>
+      <div class="sched" tabindex="0" aria-label="Upcoming episodes by day"></div></section>
     ${empty ? '' : `<section class="section" id="glance"></section>`}
     ${d.recent.length ? `<section class="section"><div class="spread"><h2>Recently watched</h2><a class="btn small ghost" href="#/history">See all ${icon('next')}</a></div><div class="stubs" id="recent">${d.recent.slice(0, 6).map(stubRow).join('')}</div></section>` : ''}
     <section class="section"><div class="spread"><h2>Watchlist</h2>${wl ? `<a class="btn small ghost" href="#/list/${esc(wl.id)}">All ${wl.count} ${icon('next')}</a>` : ''}</div>
@@ -130,20 +132,19 @@ export async function homeView(view, ctx) {
     const items = track.schedule.filter((e) => localDate(e) >= todayIso);
     if (items.length) {
       sc.hidden = false;
-      let all = false;
-      const paint = () => {
-        const shown = all ? items : items.slice(0, 4);
-        const groups = [];
-        for (const e of shown) { const k = localDate(e); if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, list: [] }); groups[groups.length - 1].list.push(e); }
-        $('.sched', sc).innerHTML = groups.map((g) => `<div class="sched-day"><h3>${esc(dayLabel(g.k, todayIso))}</h3>${g.list.map((e) => `
-          <a class="sched-row" href="${esc(titleHref(e.title))}">${poster(e.title)}<div><div class="t">${esc(e.title.name)}</div><div class="e">${esc(epCode(e))}${e.name ? ` ${esc(e.name)}` : ''}</div>
-          <div class="tiny">${esc([airTime(e), e.network].filter(Boolean).join(' on ') || 'Air time not listed')}${e.watched ? ' · logged' : ''}</div></div></a>`).join('')}</div>`).join('');
-        const more = $('#schedmore', sc);
-        more.hidden = items.length <= 4;
-        more.textContent = all ? 'Show less' : `See more (${items.length})`;
-      };
-      paint();
-      $('#schedmore', sc).onclick = () => { all = !all; paint(); };
+      const groups = [];
+      for (const e of items) { const k = localDate(e); if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, list: [] }); groups[groups.length - 1].list.push(e); }
+      const last = groups[groups.length - 1].k;
+      $('#schedmore', sc).hidden = true;
+      $('.sched', sc).innerHTML = groups.map((g) => `<div class="sched-day"><h3>${esc(dayLabel(g.k, todayIso))}</h3>${g.list.map((e) => `
+        <a class="sched-row" href="${esc(titleHref(e.title))}">${poster(e.title)}<div><div class="t">${esc(e.title.name)}</div><div class="e">${esc(epCode(e))}${e.name ? ` ${esc(e.name)}` : ''}</div>
+        <div class="tiny">${esc([airTime(e), e.network].filter(Boolean).join(' on ') || 'Air time not listed')}${e.watched ? ' · logged' : ''}</div></div></a>`).join('')}</div>`).join('');
+      $('#schedrange', sc).textContent = `${items.length} episode${items.length === 1 ? '' : 's'} up to ${fmtDate(last, { day: 'numeric', month: 'short' })}`;
+      const strip = $('.sched', sc);
+      const step = (dir) => strip.scrollBy({ left: dir * (strip.firstElementChild?.offsetWidth || 300) * 0.98, behavior: 'smooth' });
+      $('#schedprev', sc).onclick = () => step(-1);
+      $('#schednext', sc).onclick = () => step(1);
+      strip.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowRight') step(1); if (ev.key === 'ArrowLeft') step(-1); });
     }
   })();
 
