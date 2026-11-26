@@ -37,12 +37,14 @@ export function longestStreak(dates) {
 }
 
 /** People who count towards "most-watched people": top-billed cast plus directors, writers, creators. */
-export function featuredPeople(credits = []) {
+export function featuredPeople(credits = [], mediaType = 'movie') {
   const out = new Map();
+  // TV: episode directors and writers change every week, so only the show's creators count.
+  const crew = mediaType === 'tv' ? ['creator'] : ['director', 'writer', 'creator'];
   for (const c of credits || []) {
     if (!c?.name) continue;
     const lead = c.role === 'cast' && (c.order ?? 99) < 8;
-    if (!lead && !['director', 'writer', 'creator'].includes(c.role)) continue;
+    if (!lead && !crew.includes(c.role)) continue;
     const id = c.key || `name:${c.name.toLowerCase()}`;
     const cur = out.get(id) || { key: c.key || null, name: c.name, photo: c.photo || null, gender: c.gender || null, roles: new Set() };
     cur.roles.add(c.role);
@@ -98,7 +100,7 @@ export function computeRecap(all, opts) {
     t.count++; t.minutes += w.runtime || 0;
     if (w.title.media_type === 'tv') t.seasons.add(w.season ?? 0);
     if (w.rating) t.ratings.push(w.rating);
-    for (const [id, p] of featuredPeople(w.title.credits)) {
+    for (const [id, p] of featuredPeople(w.title.credits, w.title.media_type)) {
       const e = tally(people, id, () => ({ key: p.key, name: p.name, photo: p.photo, gender: null, roles: new Set(), units: new Set(), films: new Set(), seasons: new Set(), minutes: 0, titles: new Set() }));
       e.units.add(unit); e.minutes += w.runtime || 0; e.titles.add(w.title.id);
       (w.title.media_type === 'tv' ? e.seasons : e.films).add(unit);

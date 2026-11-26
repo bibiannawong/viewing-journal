@@ -80,7 +80,7 @@ test('people split into actors, actresses, directors and writers; TV counts per 
   const show = { id: 'b', name: 'The Bear', media_type: 'tv', genres: ['Comedy'], credits: [
     { key: 'p1', name: 'Jeremy Allen White', role: 'cast', order: 0, gender: 'male' },
     { key: 'p2', name: 'Ayo Edebiri', role: 'cast', order: 1, gender: 'female' },
-    { key: 'p3', name: 'Christopher Storer', role: 'creator' }] };
+    { key: 'p3', name: 'Christopher Storer', role: 'creator' }, { key: 'p9', name: 'Episode Director', role: 'director' }, { key: 'p8', name: 'Staff Writer', role: 'writer' }] };
   const film = { id: 'f', name: 'Bottoms', media_type: 'movie', genres: ['Comedy'], credits: [
     { key: 'p2', name: 'Ayo Edebiri', role: 'cast', order: 1, gender: 'female' },
     { key: 'p4', name: 'Emma Seligman', role: 'director' }, { key: 'p4', name: 'Emma Seligman', role: 'writer' }] };
@@ -90,7 +90,7 @@ test('people split into actors, actresses, directors and writers; TV counts per 
   const r = computeRecap(rows, { period: 'all' });
   assert.deepEqual(r.people.actresses.map((p) => [p.name, p.count, p.seasons, p.films]), [['Ayo Edebiri', 3, 2, 1]], '2 seasons + 1 film (rewatch counts once)');
   assert.deepEqual(r.people.actors.map((p) => [p.name, p.count]), [['Jeremy Allen White', 2]]);
-  assert.deepEqual(r.people.directors.map((p) => p.name), ['Emma Seligman']);
+  assert.deepEqual(r.people.directors.map((p) => p.name), ['Emma Seligman'], 'TV episode directors are left out');
   assert.deepEqual(r.people.writers.map((p) => p.name).sort(), ['Christopher Storer', 'Emma Seligman'], 'creators count as writers');
   assert.equal(r.topGenres[0].count, 3, 'Comedy: two seasons and one film');
 });
