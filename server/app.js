@@ -339,7 +339,7 @@ export function createApp({ db, catalog, config = {} }) {
     };
   }
 
-  async function commitRows(userId, rows) {
+  async function commitRows(userId, rows, { skipDuplicates = false } = {}) {
     if (!Array.isArray(rows) || !rows.length) throw bad('Nothing to import');
     if (rows.length > 2000) throw bad('Please import at most 2,000 rows at a time');
     const fields = rows.map((r, i) => {
@@ -352,16 +352,24 @@ export function createApp({ db, catalog, config = {} }) {
       titles.set(k, await ensureTitle(userId, r.ref ? { ref: r.ref, snapshot: r.snapshot } : { manual: r.manual }));
     });
     const order = rows.map((r, i) => i).sort((a, b) => (fields[a].watched_on < fields[b].watched_on ? -1 : fields[a].watched_on > fields[b].watched_on ? 1 : 0));
-    let created = 0;
+    let created = 0, skipped = 0;
     await db.tx(async (q) => {
       for (const i of order) {
         const r = rows[i];
         const t = titles.get(r.ref || `manual|${r.manual?.media_type}|${r.manual?.name}|${r.manual?.year ?? ''}`);
-        await createWatch(userId, t, fields[i], q);
+        const f = fields[i];
+        if (skipDuplicates) {
+          const { rows: dup } = await q.query(
+            `select 1 from watches where user_id = $1 and title_id = $2 and watched_on = $3 and season is not distinct from $4
+               and episode is not distinct from $5 and (watched_time is null or $6::time is null or watched_time = $6::time) limit 1`,
+            [userId, t.id, f.watched_on, f.season ?? null, f.episode ?? null, f.watched_time ?? null]);
+          if (dup.length) { skipped++; continue; }
+        }
+        await createWatch(userId, t, f, q);
         created++;
       }
     });
-    return { created, titles: titles.size };
+    return { created, skipped, titles: titles.size };
   }
 
   // ---------- routing ----------
@@ -615,7 +623,21 @@ export function createApp({ db, catalog, config = {} }) {
   route('POST', '/api/import/json/preview', async ({ body, user }) => importBackup(user.id, body.data, { dryRun: true }));
   route('POST', '/api/import/json/commit', async ({ body, user }) => importBackup(user.id, body.data, { dryRun: false }));
   route('POST', '/api/import/text/preview', async ({ body, user }) => previewText(user.id, body.text, body.order === 'mdy' ? 'mdy' : 'dmy'));
-  route('POST', '/api/import/text/commit', async ({ body, user }) => commitRows(user.id, body.rows));
+  route('POST', '/api/import/text/commit', async ({ body, user }) => commitRows(user.id, body.rows, { skipDuplicates: !!body.skipDuplicates }));
+  route('POST', '/api/import/watchlist', async ({ body, user }) => {
+    const items = Array.isArray(body.items) ? body.items.slice(0, 500) : [];
+    await ensureWatchlist(user.id);
+    const wl = (await db.query('select id from lists where user_id = $1 and is_watchlist', [user.id])).rows[0].id;
+    let added = 0, failed = 0;
+    await mapLimit(items, 3, async (it) => {
+      try {
+        const t = await ensureTitle(user.id, it.ref ? { ref: it.ref, snapshot: it.snapshot } : { manual: it.manual });
+        const { rows } = await db.query('insert into list_items (list_id, title_id, user_id) values ($1, $2, $3) on conflict do nothing returning title_id', [wl, t.id, user.id]);
+        added += rows.length;
+      } catch { failed++; }
+    });
+    return { added, failed };
+  });
 
   // ---------- HTTP plumbing ----------
   const STATIC_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.ico': 'image/x-icon' };

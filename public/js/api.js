@@ -52,5 +52,6 @@ export const api = {
   importJsonPreview: (data) => call('POST', '/api/import/json/preview', { data }),
   importJsonCommit: (data) => call('POST', '/api/import/json/commit', { data }),
   importTextPreview: (text, order) => call('POST', '/api/import/text/preview', { text, order }),
-  importTextCommit: (rows) => call('POST', '/api/import/text/commit', { rows }),
+  importTextCommit: (rows, skipDuplicates = false) => call('POST', '/api/import/text/commit', { rows, skipDuplicates }),
+  importWatchlist: (items) => call('POST', '/api/import/watchlist', { items }),
 };

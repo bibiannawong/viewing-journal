@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, typeLabel, titleHref, personHref, debounce, toast, confirmSheet } from './ui.js';
 import { openLog, openSearch, changed } from './sheets.js';
 import { stubRow, bindStubs, titleCard } from './views.js';
+import { parseTrakt } from './trakt.js';
 
 // ---------------------------------------------------------------- history
 export async function historyView(view, ctx) {
@@ -199,6 +200,12 @@ export async function dataView(view, ctx) {
   view.innerHTML = `
     <div class="page-head"><h1>Import, export &amp; account</h1></div>
     <section class="stack">
+      <h2>Import from Trakt</h2>
+      <p class="muted" style="margin:0">Choose the JSON file you downloaded from Trakt. If you have several (history, ratings, watchlist), choose them all at once. If your download is a .zip, open it first so you can choose the files inside. Every film and episode is matched exactly using Trakt’s TMDB IDs. Importing the same file again won’t create doubles.</p>
+      <div class="row"><label class="btn primary" for="tfile">${icon('down')} Choose Trakt file(s)…</label><input type="file" id="tfile" accept="application/json,.json" multiple class="sr"></div>
+      <div id="tpv"></div>
+    </section>
+    <section class="section stack">
       <h2>Paste from Google Docs</h2>
       <p class="muted" style="margin:0">Copy a table or lines of text from your Doc and paste them here. You’ll check every row before anything is saved.</p>
       <textarea id="paste" rows="8" placeholder="Date	Title	Rating	Notes
@@ -307,6 +314,61 @@ March 2024
         rows = []; $('#paste', view).value = ''; pv.innerHTML = `<div class="empty">Imported ${res.created} watches across ${res.titles} titles. <a class="btn" href="#/history">See history</a></div>`;
       } catch (err) { toast(err.message, { bad: true }); e.target.disabled = false; e.target.textContent = 'Try again'; }
     }
+  });
+
+  // ---- Trakt
+  $('#tfile', view).addEventListener('change', async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (!files.length) return;
+    const box = $('#tpv', view);
+    const datas = [], bad = [];
+    for (const f of files) { try { datas.push(JSON.parse(await f.text())); } catch { bad.push(f.name); } }
+    if (!datas.length) { box.innerHTML = `<div class="err">${esc(bad.join(', '))} ${bad.length === 1 ? 'isn’t' : 'aren’t'} a JSON file I can read. If you have a .zip, open it and choose the .json files inside.</div>`; return; }
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London';
+    const { rows, watchlist, summary: m } = parseTrakt(datas, { timeZone: tz });
+    if (!rows.length && !watchlist.length) {
+      box.innerHTML = `<div class="err">I couldn’t find any watch history, ratings or watchlist in ${files.length === 1 ? 'that file' : 'those files'}. Trakt’s history file is usually called <strong>history.json</strong> or <strong>watched-history.json</strong>.</div>`;
+      return;
+    }
+    const fmtN = (x) => x.toLocaleString('en-GB');
+    const pl = (x, one, many) => `${fmtN(x)} ${x === 1 ? one : many}`;
+    box.innerHTML = `<div class="tile" style="gap:10px">
+      <strong>${esc(files.map((f) => f.name).join(', '))}</strong>
+      <div class="glance-facts" style="margin:0">
+        <span>${pl(m.watches, 'watch', 'watches')}: ${pl(m.movies, 'film', 'films')} and ${pl(m.episodes, 'episode', 'episodes')}, across ${pl(m.titles, 'title', 'titles')}</span>
+        ${m.from ? `<span>From ${esc(fmtDate(m.from))} to ${esc(fmtDate(m.to))}</span>` : ''}
+        <span>${fmtN(m.ratingsApplied)} rating${m.ratingsApplied === 1 ? '' : 's'} will be added${m.ratings > m.ratingsApplied ? ` (${fmtN(m.ratings - m.ratingsApplied)} for things not in your history are left out)` : ''}</span>
+        <span>${fmtN(m.watchlist)} watchlist title${m.watchlist === 1 ? '' : 's'}</span>
+      </div>
+      ${m.unmatchedTitles ? `<span class="badge warn" style="justify-self:start;white-space:normal">${fmtN(m.unmatchedTitles)} title${m.unmatchedTitles === 1 ? ' has' : 's have'} no TMDB ID and will be saved as your own titles (no poster)</span>` : ''}
+      ${m.usedSummaries ? '<span class="badge warn" style="justify-self:start;white-space:normal">This file only lists the last time you watched each thing, so earlier rewatches won’t appear</span>' : ''}
+      ${bad.length ? `<span class="badge warn" style="justify-self:start">Couldn’t read: ${esc(bad.join(', '))}</span>` : ''}
+      <div class="row"><button class="btn primary" id="tgo" type="button">Import everything</button><button class="btn ghost" id="tcancel" type="button">Cancel</button></div>
+      <div id="tprog" class="muted"></div>
+    </div>`;
+    $('#tcancel', box).onclick = () => { box.innerHTML = ''; };
+    $('#tgo', box).onclick = async (ev) => {
+      ev.target.disabled = true; $('#tcancel', box).hidden = true;
+      const prog = $('#tprog', box);
+      let created = 0, skipped = 0;
+      try {
+        for (let i = 0; i < rows.length; i += 150) {
+          prog.textContent = `Importing watches… ${fmtN(Math.min(i + 150, rows.length))} of ${fmtN(rows.length)}. Keep this page open.`;
+          const r = await api.importTextCommit(rows.slice(i, i + 150), true);
+          created += r.created; skipped += r.skipped || 0;
+        }
+        let wl = 0;
+        for (let i = 0; i < watchlist.length; i += 100) {
+          prog.textContent = `Adding watchlist… ${fmtN(Math.min(i + 100, watchlist.length))} of ${fmtN(watchlist.length)}`;
+          wl += (await api.importWatchlist(watchlist.slice(i, i + 100))).added;
+        }
+        box.innerHTML = `<div class="empty">Imported ${pl(created, 'watch', 'watches')}${skipped ? ` (${fmtN(skipped)} were already in your journal)` : ''}${watchlist.length ? ` and added ${pl(wl, 'title', 'titles')} to your Watchlist` : ''}.
+          <div class="row" style="justify-content:center"><a class="btn primary" href="#/history">See history</a><a class="btn" href="#/recap">See recap</a></div></div>`;
+      } catch (err) {
+        prog.innerHTML = `<span class="err" style="display:block">Stopped after ${fmtN(created)} watches: ${esc(err.message)}. Choose the file again and press Import — what’s already in won’t be doubled.</span>`;
+      }
+    };
   });
 
   $('#export', view).addEventListener('click', async () => {
