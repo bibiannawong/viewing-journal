@@ -1,5 +1,5 @@
-# One-click deploy on Render (Dashboard → New → Blueprint → pick this repo).
-# Creates a web service and a PostgreSQL database and wires DATABASE_URL.
+# Render Blueprint: the web app. The database lives on Neon (free, no expiry);
+# paste its connection string into DATABASE_URL in the service's Environment settings.
 services:
   - type: web
     name: viewing-journal
@@ -12,13 +12,8 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: DATABASE_URL
-        fromDatabase:
-          name: viewing-journal-db
-          property: connectionString
+        sync: false        # Neon connection string, set in the dashboard
       - key: TMDB_API_KEY
-        sync: false        # paste your TMDB key in the dashboard (optional)
+        sync: false        # TMDB key, set in the dashboard
       - key: ALLOWED_EMAILS
         sync: false        # optional, e.g. you@example.com
-databases:
-  - name: viewing-journal-db
-    plan: free
