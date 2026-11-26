@@ -617,7 +617,7 @@ export function createApp({ db, catalog, config = {} }) {
     const ext = path.extname(file);
     res.writeHead(200, {
       'Content-Type': STATIC_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+      'Cache-Control': 'no-cache', 'Last-Modified': fs.statSync(file).mtime.toUTCString(),
       'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
     });
     fs.createReadStream(file).pipe(res);
