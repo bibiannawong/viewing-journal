@@ -176,10 +176,11 @@ export async function searchView(view, ctx) {
     try {
       const r = await api.search(q, type);
       if (my !== seq) return;
+      const people = r.people.slice(0, 6);
       out.innerHTML = `
-        ${r.people.length ? `<h3 class="group-title">People</h3><div class="people">${r.people.map((p) => `<a class="person" href="${esc(personHref(p))}">${avatar(p)}<span class="n">${esc(p.name)}</span><span class="c">${esc(p.known_for || '')}</span></a>`).join('')}</div>` : ''}
         <h3 class="group-title">Titles</h3>
-        ${r.titles.length ? `<div class="grid-posters">${r.titles.map((t) => titleCard(t)).join('')}</div>` : '<p class="muted">No titles found.</p>'}`;
+        ${r.titles.length ? `<div class="grid-posters">${r.titles.map((t) => titleCard(t)).join('')}</div>` : '<p class="muted">No titles found.</p>'}
+        ${people.length ? `<h3 class="group-title" style="margin-top:28px">People</h3><div class="people">${people.map((p) => `<a class="person" href="${esc(personHref(p))}">${avatar(p)}<span class="n">${esc(p.name)}</span><span class="c">${esc(p.known_for || '')}</span></a>`).join('')}</div>` : ''}`;
     } catch (e) { if (my === seq) out.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   }, 280);
   input.addEventListener('input', run);

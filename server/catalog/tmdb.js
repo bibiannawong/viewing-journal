@@ -26,7 +26,7 @@ export function tmdbProvider(credential, opts = {}) {
         const mt = r.media_type || type;
         if (mt === 'person') {
           people.push({
-            key: `tmdb:${r.id}`, name: r.name, photo: img(r.profile_path, 'w185'),
+            key: `tmdb:${r.id}`, name: r.name, photo: img(r.profile_path, 'w185'), popularity: r.popularity || 0,
             known_for: r.known_for_department || '',
             subtitle: (r.known_for || []).map((k) => k.title || k.name).slice(0, 2).join(', '),
           });
@@ -39,6 +39,7 @@ export function tmdbProvider(credential, opts = {}) {
           });
         }
       }
+      people.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
       return { titles, people };
     },
 
