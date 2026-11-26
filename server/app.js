@@ -533,6 +533,22 @@ export function createApp({ db, catalog, config = {} }) {
     return { ok: true };
   });
 
+  // Re-read saved times for a date range as another time zone (e.g. viewing done in Hong Kong saved as London time).
+  route('POST', '/api/watches/retime', async ({ body, user }) => {
+    const { from, to } = body;
+    const zone = /^[A-Za-z_]+\/[A-Za-z_]+$/;
+    if (!isDate(from) || !isDate(to) || from > to) throw bad('Give a valid date range');
+    if (!zone.test(body.savedAs || '') || !zone.test(body.actual || '')) throw bad('Give time zones like Europe/London');
+    const { rows } = await db.query(
+      `with moved as (
+         select id, ((watched_on + watched_time) at time zone $4) at time zone $5 as local
+         from watches where user_id = $1 and watched_time is not null and watched_on between $2 and $3)
+       update watches w set watched_on = moved.local::date, watched_time = moved.local::time, updated_at = now()
+       from moved where w.id = moved.id and w.user_id = $1 returning w.id`,
+      [user.id, from, to, body.savedAs, body.actual]);
+    return { changed: rows.length };
+  });
+
   // Home: recent activity, this month, next episodes
   route('GET', '/api/home', async ({ user, query }) => {
     const today = isDate(query.today) ? query.today : new Date().toISOString().slice(0, 10);

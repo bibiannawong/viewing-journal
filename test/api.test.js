@@ -212,3 +212,21 @@ test('changing the password signs out other devices and the new password works',
   assert.equal((await client(srv.base).post('/api/auth/login', { ...ME, password: 'a brand new password' })).status, 200);
   assert.equal((await client(srv.base).post('/api/auth/password', { password: 'whatever12345' })).status, 401);
 });
+
+test('re-time watches from London time to Hong Kong time for a date range, and back', async () => {
+  const me = client(srv.base); await me.post('/api/auth/login', { ...ME, password: 'a brand new password' });
+  const a = (await me.post('/api/watches', { ref: 'tmdb:movie:841', watched_on: '2024-12-01', watched_time: '13:30' })).data.watch;
+  const b = (await me.post('/api/watches', { ref: 'tmdb:movie:841', watched_on: '2024-12-02', watched_time: '17:15' })).data.watch;
+  const outside = (await me.post('/api/watches', { ref: 'tmdb:movie:841', watched_on: '2025-03-01', watched_time: '20:00' })).data.watch;
+  const r = await me.post('/api/watches/retime', { from: '2024-12-01', to: '2024-12-02', savedAs: 'Europe/London', actual: 'Asia/Hong_Kong' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.changed, 2);
+  const A = (await me.get(`/api/watches/${a.id}`)).data.watch, B = (await me.get(`/api/watches/${b.id}`)).data.watch;
+  assert.deepEqual([A.watched_on, A.watched_time], ['2024-12-01', '21:30'], 'GMT+8 in winter');
+  assert.deepEqual([B.watched_on, B.watched_time], ['2024-12-03', '01:15'], 'crosses midnight');
+  assert.equal((await me.get(`/api/watches/${outside.id}`)).data.watch.watched_time, '20:00', 'outside the range untouched');
+  const back = await me.post('/api/watches/retime', { from: '2024-12-01', to: '2024-12-03', savedAs: 'Asia/Hong_Kong', actual: 'Europe/London' });
+  assert.equal(back.data.changed, 2);
+  assert.equal((await me.get(`/api/watches/${b.id}`)).data.watch.watched_time, '17:15', 'reversible');
+  assert.equal((await me.post('/api/watches/retime', { from: '2024-12-01', to: '2024-12-02', savedAs: 'nope', actual: 'Asia/Hong_Kong' })).status, 400);
+});
