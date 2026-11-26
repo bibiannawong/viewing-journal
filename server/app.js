@@ -203,7 +203,7 @@ export function createApp({ db, catalog, config = {} }) {
               where c->>'role' in ('director', 'writer', 'creator') or (c->>'role' = 'cast' and coalesce((c->>'order')::int, 99) < 8)), '[]'::jsonb) as credits
           from titles where user_id = $1`, [userId]),
         db.query(`select w.id, w.title_id, w.watched_on, to_char(w.watched_time, 'HH24:MI') as watched_time, w.rating, w.is_rewatch,
-            w.season, w.episode, coalesce(w.runtime, t.runtime, 0) as runtime
+            w.season, w.episode, w.time_estimated, coalesce(w.runtime, t.runtime, 0) as runtime
           from watches w join titles t on t.id = w.title_id and t.user_id = w.user_id where w.user_id = $1`, [userId]),
       ]);
       const titles = new Map(t.rows.map((x) => [x.id, x]));
@@ -519,6 +519,7 @@ export function createApp({ db, catalog, config = {} }) {
   route('GET', '/api/watches/:id', async ({ params, user }) => ({ watch: await getWatch(user.id, params.id) }));
   route('PATCH', '/api/watches/:id', async ({ params, body, user }) => {
     const f = watchFields(body, true);
+    if ('watched_time' in f || 'watched_on' in f) f.time_estimated = false;
     const keys = Object.keys(f);
     if (!keys.length) throw bad('Nothing to update');
     const vals = [params.id, user.id, ...keys.map((k) => f[k])];
@@ -546,6 +547,15 @@ export function createApp({ db, catalog, config = {} }) {
        update watches w set watched_on = moved.local::date, watched_time = moved.local::time, updated_at = now()
        from moved where w.id = moved.id and w.user_id = $1 returning w.id`,
       [user.id, from, to, body.savedAs, body.actual]);
+    return { changed: rows.length };
+  });
+
+  // Mark imported round-hour times (placeholders such as broadcast times) as estimated, so "When you watch" ignores them.
+  route('POST', '/api/watches/estimated-times', async ({ body, user }) => {
+    if (!isDate(body.importedOn)) throw bad('Give the import date');
+    const { rows } = await db.query(
+      `update watches set time_estimated = $3 where user_id = $1 and watched_time is not null and extract(minute from watched_time) = 0
+         and created_at >= $2::date and created_at < $2::date + 1 returning id`, [user.id, body.importedOn, body.estimated !== false]);
     return { changed: rows.length };
   });
 

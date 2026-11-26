@@ -134,7 +134,7 @@ export function computeRecap(all, opts) {
     const d = new Date(w.watched_on + 'T12:00:00Z').getUTCDay();
     const wd = byWeekday[(d + 6) % 7];
     wd.count++; wd.minutes += w.runtime || 0;
-    if (w.watched_time && /^\d{2}:\d{2}/.test(w.watched_time)) {
+    if (w.watched_time && !w.time_estimated && /^\d{2}:\d{2}/.test(w.watched_time)) {
       const hr = byHour[+w.watched_time.slice(0, 2)];
       hr.count++; hr.minutes += w.runtime || 0; timed++;
     }

@@ -80,3 +80,6 @@ create table if not exists list_items (
   foreign key (list_id, user_id)  references lists(id, user_id)  on delete cascade,
   foreign key (title_id, user_id) references titles(id, user_id) on delete cascade
 );
+
+-- Times imported from other apps that are placeholders (e.g. broadcast times) rather than when you watched.
+alter table watches add column if not exists time_estimated boolean not null default false;

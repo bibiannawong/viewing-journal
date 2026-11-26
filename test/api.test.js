@@ -230,3 +230,17 @@ test('re-time watches from London time to Hong Kong time for a date range, and b
   assert.equal((await me.get(`/api/watches/${b.id}`)).data.watch.watched_time, '17:15', 'reversible');
   assert.equal((await me.post('/api/watches/retime', { from: '2024-12-01', to: '2024-12-02', savedAs: 'nope', actual: 'Asia/Hong_Kong' })).status, 400);
 });
+
+test('imported round-hour times can be marked estimated and are left out of "when you watch"', async () => {
+  const me = client(srv.base); await me.post('/api/auth/login', { ...ME, password: 'a brand new password' });
+  const today = new Date().toISOString().slice(0, 10);
+  const w = (await me.post('/api/watches', { ref: 'tmdb:movie:841', watched_on: '2023-05-05', watched_time: '09:00' })).data.watch;
+  await me.post('/api/watches', { ref: 'tmdb:movie:841', watched_on: '2023-05-06', watched_time: '21:47' });
+  const before = (await me.get('/api/recap?period=all')).data.when.timed;
+  const r = await me.post('/api/watches/estimated-times', { importedOn: today });
+  assert.ok(r.data.changed >= 1);
+  const after = (await me.get('/api/recap?period=all')).data.when;
+  assert.equal(after.timed, before - r.data.changed, 'round-hour times are left out; 21:47 stays');
+  await me.patch(`/api/watches/${w.id}`, { watched_time: '09:00' });
+  assert.equal((await me.get('/api/recap?period=all')).data.when.timed, before - r.data.changed + 1, 'editing the time makes it count again');
+});
