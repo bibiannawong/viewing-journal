@@ -221,6 +221,7 @@ March 2024
     <section class="section stack">
       <h2>Account</h2>
       <p class="muted" style="margin:0">Signed in as <strong>${esc(ctx.user.email)}</strong>. Catalogue: ${esc(ctx.catalog?.primary === 'tmdb' ? 'TMDB' : 'TVmaze (TV) + Wikidata (films)')}.</p>
+      <form class="row" id="pwform" style="flex-wrap:nowrap;max-width:520px"><input type="password" name="password" minlength="10" autocomplete="new-password" placeholder="New password (10+ characters)" aria-label="New password" required><button class="btn" type="submit">Change password</button></form>
       <div class="row"><button class="btn" id="logout" type="button">Sign out</button></div>
     </section>
     <p class="attrib">${ctx.catalog?.primary === 'tmdb' ? 'This product uses the TMDB API but is not endorsed or certified by TMDB. ' : ''}TV data from TVmaze (CC BY-SA). Film data from Wikidata (CC0).</p>`;
@@ -337,6 +338,12 @@ March 2024
         catch (err) { toast(err.message, { bad: true }); ev.target.disabled = false; }
       };
     } catch (err) { box.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  });
+  $('#pwform', view).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = e.target.elements.password;
+    try { await api.changePassword(input.value); input.value = ''; toast('Password changed. Use it to sign in on your other devices.'); }
+    catch (err) { toast(err.message, { bad: true }); }
   });
   $('#logout', view).addEventListener('click', async () => { await api.logout(); location.replace('/'); });
 }

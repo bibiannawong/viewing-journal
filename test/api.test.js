@@ -199,3 +199,15 @@ test('catalogue search and title details are proxied', async () => {
   const season = await me.get('/api/catalog/season?ref=tmdb:tv:95396&season=1');
   assert.equal(season.data.episodes.length, 9);
 });
+
+test('changing the password signs out other devices and the new password works', async () => {
+  const a = client(srv.base); await a.post('/api/auth/login', ME);
+  const b = client(srv.base); await b.post('/api/auth/login', ME);
+  assert.equal((await a.post('/api/auth/password', { password: 'short' })).status, 400);
+  assert.equal((await a.post('/api/auth/password', { password: 'a brand new password' })).status, 200);
+  assert.equal((await a.get('/api/watches')).status, 200, 'this device stays signed in');
+  assert.equal((await b.get('/api/watches')).status, 401, 'other devices are signed out');
+  assert.equal((await client(srv.base).post('/api/auth/login', ME)).status, 401, 'old password no longer works');
+  assert.equal((await client(srv.base).post('/api/auth/login', { ...ME, password: 'a brand new password' })).status, 200);
+  assert.equal((await client(srv.base).post('/api/auth/password', { password: 'whatever12345' })).status, 401);
+});

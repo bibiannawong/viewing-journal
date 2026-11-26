@@ -55,6 +55,7 @@ const WATCH_COLS = `w.id, w.title_id, w.season, w.episode, w.episode_name, w.wat
   to_char(w.watched_time, 'HH24:MI') as watched_time, w.runtime, w.rating, w.notes, w.is_rewatch, w.created_at, w.updated_at`;
 
 export function createApp({ db, catalog, config = {} }) {
+  const limited = (key, opts) => config.rateLimit !== false && auth.tooManyAttempts(key, opts);
   const allowed = (config.allowedEmails || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
   // ---------- data helpers (every query is scoped by user id) ----------
@@ -380,7 +381,7 @@ export function createApp({ db, catalog, config = {} }) {
     const password = String(body.password || '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email address');
     if (password.length < 10) throw bad('Use a password of at least 10 characters');
-    if (auth.tooManyAttempts('signup:' + (req.socket.remoteAddress || ''))) throw new HttpError(429, 'Too many attempts. Try again later.');
+    if (limited('signup:' + (req.socket.remoteAddress || ''))) throw new HttpError(429, 'Too many attempts. Try again later.');
     if (allowed.length) { if (!allowed.includes(email)) throw new HttpError(403, 'This email is not allowed to create an account here'); }
     else {
       const { rows } = await db.query('select count(*)::int as n from users');
@@ -402,7 +403,7 @@ export function createApp({ db, catalog, config = {} }) {
 
   route('POST', '/api/auth/login', async ({ body, req, res, secure }) => {
     const email = String(body.email || '').trim().toLowerCase();
-    if (auth.tooManyAttempts('login:' + email) || auth.tooManyAttempts('ip:' + (req.socket.remoteAddress || ''), { max: 40 })) {
+    if (limited('login:' + email) || limited('ip:' + (req.socket.remoteAddress || ''), { max: 40 })) {
       throw new HttpError(429, 'Too many sign-in attempts. Try again in 15 minutes.');
     }
     const { rows } = await db.query('select id, email, password_hash from users where email = $1', [email]);
@@ -418,6 +419,16 @@ export function createApp({ db, catalog, config = {} }) {
     res.setHeader('Set-Cookie', auth.clearCookie({ secure }));
     return { ok: true };
   }, open);
+
+  route('POST', '/api/auth/password', async ({ body, req, user }) => {
+    const password = String(body.password || '');
+    if (password.length < 10) throw bad('Use a password of at least 10 characters');
+    await db.query('update users set password_hash = $2 where id = $1', [user.id, await auth.hashPassword(password)]);
+    // Sign out every other device; this one stays signed in.
+    const token = auth.parseCookies(req.headers.cookie).vj_session;
+    await db.query(`delete from sessions where user_id = $1 and token_hash <> encode(sha256(convert_to($2, 'UTF8')), 'hex')`, [user.id, token]);
+    return { ok: true };
+  });
 
   route('GET', '/api/auth/signup-open', async () => {
     if (allowed.length) return { open: true, restricted: true };

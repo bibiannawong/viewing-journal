@@ -25,6 +25,7 @@ export const api = {
   signup: (b) => call('POST', '/api/auth/signup', b),
   login: (b) => call('POST', '/api/auth/login', b),
   logout: () => call('POST', '/api/auth/logout'),
+  changePassword: (password) => call('POST', '/api/auth/password', { password }),
   home: () => call('GET', `/api/home?${qs({ today: localToday() })}`),
   tracking: () => call('GET', `/api/tracking?${qs({ today: localToday() })}`),
   search: (q, type) => call('GET', `/api/catalog/search?${qs({ q, type })}`),
