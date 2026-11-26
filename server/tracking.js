@@ -50,7 +50,17 @@ export function computeGlance(rows, { today, days }) {
   const perDay = Array.from({ length: days }, (_, i) => {
     const date = addDays(start, i);
     const d = inRange.filter((w) => w.watched_on === date);
-    return { date, count: d.length, minutes: d.reduce((s, w) => s + (w.runtime || 0), 0) };
+    const names = new Map();
+    for (const w of d) {
+      const n = names.get(w.title.id) || { name: w.title.name, media_type: w.title.media_type, episodes: 0 };
+      if (w.title.media_type === 'tv') n.episodes++;
+      names.set(w.title.id, n);
+    }
+    return {
+      date, count: d.length, minutes: d.reduce((s, w) => s + (w.runtime || 0), 0),
+      episodes: d.filter((w) => w.title.media_type === 'tv').length, movies: d.filter((w) => w.title.media_type === 'movie').length,
+      titles: [...names.values()].slice(0, 6),
+    };
   });
   return {
     days, start, end: today, perDay,

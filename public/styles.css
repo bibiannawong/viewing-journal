@@ -336,3 +336,15 @@ label.f { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var
 .seg.tight { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
 .seg.tight button { padding: 0 10px; font-size: 14px; flex: none; }
 .cols .c span { min-height: 15px; line-height: 15px; }
+
+/* tappable at-a-glance bars and day detail */
+.glance-chart .gc { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: inherit; border-radius: 4px; }
+.glance-chart .gc:hover i, .glance-chart .gc.sel i { background: #a3121f; }
+.glance-chart .gc.sel { background: var(--red-soft); }
+.glance-day { display: grid; gap: 2px; min-height: 64px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+/* expandable people rows */
+.pp-row { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pp-row[aria-expanded="true"] { background: var(--card); }
+.pp-works { padding: 6px 0 14px 38px; display: grid; gap: 8px; }
+.pp-strip { grid-auto-columns: 96px; }
+.pp-strip .name { font-size: 13px; }

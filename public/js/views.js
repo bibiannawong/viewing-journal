@@ -73,18 +73,32 @@ export async function homeView(view, ctx) {
     </section>`;
 
   // ---- At a glance (14 / 30 days)
+  const dayDetail = (x) => {
+    if (!x) return '<span class="tiny">Tap a bar to see that day</span>';
+    const label = esc(fmtDate(x.date, { weekday: 'long', day: 'numeric', month: 'long' }));
+    if (!x.count) return `<strong>${label}</strong><span class="tiny">Nothing watched</span>`;
+    const parts = [x.episodes ? `${x.episodes} episode${x.episodes === 1 ? '' : 's'}` : '', x.movies ? `${x.movies} film${x.movies === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+    return `<strong>${label}: ${esc(longMins(x.minutes))}</strong><span class="tiny">${esc(parts)}</span>
+      <span class="tiny">${(x.titles || []).map((t) => esc(t.name) + (t.episodes > 1 ? ` (${t.episodes} eps)` : '')).join(', ')}</span>`;
+  };
   const paintGlance = () => {
     const box = $('#glance', view);
     if (!box) return;
     const g = d.glance[ctx.glanceDays];
+    if (ctx.glanceSel == null || ctx.glanceSel >= g.perDay.length || ctx.glanceDaysSel !== ctx.glanceDays) {
+      // Start on the most recent day with something watched.
+      let i = g.perDay.length - 1; while (i > 0 && !g.perDay[i].count) i--;
+      ctx.glanceSel = i; ctx.glanceDaysSel = ctx.glanceDays;
+    }
     const max = Math.max(1, ...g.perDay.map((x) => x.minutes));
     const every = g.days > 14 ? 3 : 1;
     box.innerHTML = `
       <div class="spread"><h2>At a glance</h2><div class="seg" id="gseg"><button class="${ctx.glanceDays === 14 ? 'on' : ''}" data-g="14" type="button">14 days</button><button class="${ctx.glanceDays === 30 ? 'on' : ''}" data-g="30" type="button">30 days</button></div></div>
       <div class="glance-facts"><span>${esc(longMins(g.minutes))} watched</span><span>${g.episodes} episode${g.episodes === 1 ? '' : 's'}</span><span>${g.movies} film${g.movies === 1 ? '' : 's'}</span></div>
       <div class="glance-chart" style="--n:${g.days}" role="img" aria-label="Minutes watched per day over the last ${g.days} days">
-        ${g.perDay.map((x, i) => `<div class="gc" title="${esc(fmtDate(x.date))}: ${esc(fmtMins(x.minutes))}${x.count ? `, ${x.count} watch${x.count === 1 ? '' : 'es'}` : ''}"><i style="height:${x.minutes ? Math.max(3, (x.minutes / max) * 100) : 0}%"></i><span>${(g.days - 1 - i) % every === 0 ? +x.date.slice(8) : ''}</span></div>`).join('')}
+        ${g.perDay.map((x, i) => `<button class="gc${i === ctx.glanceSel ? ' sel' : ''}" data-gi="${i}" type="button" aria-label="${esc(fmtDate(x.date, { weekday: 'long', day: 'numeric', month: 'long' }))}: ${esc(longMins(x.minutes))}"><i style="height:${x.minutes ? Math.max(3, (x.minutes / max) * 100) : 0}%"></i><span>${(g.days - 1 - i) % every === 0 ? +x.date.slice(8) : ''}</span></button>`).join('')}
       </div>
+      <div class="glance-day" id="gday">${dayDetail(g.perDay[ctx.glanceSel])}</div>
       <a class="btn small ghost" href="#/recap" style="margin-top:8px">Full recap ${icon('next')}</a>`;
   };
   paintGlance();
@@ -137,6 +151,13 @@ export async function homeView(view, ctx) {
   view.addEventListener('click', async (e) => {
     const g = e.target.closest('[data-g]');
     if (g) { ctx.glanceDays = +g.dataset.g; paintGlance(); return; }
+    const gi = e.target.closest('[data-gi]');
+    if (gi) {
+      ctx.glanceSel = +gi.dataset.gi;
+      $$('#glance .gc', view).forEach((b) => b.classList.toggle('sel', b === gi));
+      $('#gday', view).innerHTML = dayDetail(d.glance[ctx.glanceDays].perDay[ctx.glanceSel]);
+      return;
+    }
     const tick = e.target.closest('[data-tick]');
     if (tick && track) {
       const u = track.upNext[+tick.dataset.tick];

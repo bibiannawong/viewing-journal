@@ -110,3 +110,16 @@ test('when you watch: day of week and hour of day', () => {
   assert.deepEqual(r.when.byWeekday.map((d) => d.count), [1, 0, 0, 0, 2, 0, 1]);
   assert.equal(r.when.byHour[14].count, 1);
 });
+
+test('each person lists the works behind their count, with seasons', () => {
+  const show = { id: 's', name: 'Ted Lasso', media_type: 'tv', genres: [], credits: [{ key: 'hw', name: 'Hannah Waddingham', role: 'cast', order: 1, gender: 'female' }] };
+  const film = { id: 'f', name: 'Krypton Factor', media_type: 'movie', genres: [], credits: [{ key: 'hw', name: 'Hannah Waddingham', role: 'cast', order: 0, gender: 'female' }] };
+  const rows = [
+    { title: show, season: 1, episode: 1, watched_on: '2026-01-02', runtime: 30 },
+    { title: show, season: 3, episode: 1, watched_on: '2026-05-02', runtime: 30 },
+    { title: film, watched_on: '2026-03-01', runtime: 90 },
+  ];
+  const hw = computeRecap(rows, { period: 'year', year: 2026 }).people.actresses[0];
+  assert.equal(hw.count, 3);
+  assert.deepEqual(hw.works.map((w) => [w.name, w.seasons]), [['Ted Lasso', [1, 3]], ['Krypton Factor', []]], 'most recently watched first');
+});

@@ -108,9 +108,13 @@ export function computeRecap(all, opts) {
       if (!e.gender && p.gender) e.gender = p.gender;
       // Count this title only under the jobs the person did on it.
       for (const cat of categoryOf({ roles: p.roles, gender: p.gender || e.gender })) {
-        const c = e.cats[cat] || (e.cats[cat] = { films: new Set(), seasons: new Set(), minutes: 0 });
+        const c = e.cats[cat] || (e.cats[cat] = { films: new Set(), seasons: new Set(), minutes: 0, works: new Map() });
         (w.title.media_type === 'tv' ? c.seasons : c.films).add(unit);
         c.minutes += w.runtime || 0;
+        const wk = c.works.get(w.title.id) || { ...titleCard(w.title), seasons: new Set(), last: '' };
+        if (w.title.media_type === 'tv' && w.season != null) wk.seasons.add(w.season);
+        if (w.watched_on > wk.last) wk.last = w.watched_on;
+        c.works.set(w.title.id, wk);
       }
     }
   }
@@ -123,7 +127,8 @@ export function computeRecap(all, opts) {
     count: p.units.size, titles: p.titles.size, minutes: p.minutes, cats: p.cats,
   })).sort((a, b) => b.count - a.count || b.minutes - a.minutes);
   const top = (cat) => personList.filter((p) => p.cats[cat])
-    .map(({ cats, ...p }) => ({ ...p, count: cats[cat].films.size + cats[cat].seasons.size, films: cats[cat].films.size, seasons: cats[cat].seasons.size, minutes: cats[cat].minutes }))
+    .map(({ cats, ...p }) => ({ ...p, count: cats[cat].films.size + cats[cat].seasons.size, films: cats[cat].films.size, seasons: cats[cat].seasons.size, minutes: cats[cat].minutes,
+      works: [...cats[cat].works.values()].sort((a, b) => (a.last < b.last ? 1 : -1)).slice(0, 30).map(({ seasons, ...x }) => ({ ...x, seasons: [...seasons].sort((a, b) => a - b) })) }))
     .sort((a, b) => b.count - a.count || b.minutes - a.minutes).slice(0, 10);
 
   // When you watch: day of week (all watches) and hour of day (watches with a time).

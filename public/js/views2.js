@@ -125,9 +125,15 @@ const PEOPLE_TABS = [['actors', 'Actors'], ['actresses', 'Actresses'], ['directo
 const plural = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
 function peopleList(list) {
   if (!list.length) return '<p class="muted">No one here yet for this period.</p>';
-  return `<div class="rank">${list.map((p, i) => `<a class="rank-row" href="${esc(personHref(p))}"><span class="pos">${i + 1}</span>${avatar(p)}
-    <div><div style="font-weight:700;line-height:1.25">${esc(p.name)}</div><div class="tiny">${esc([p.films ? plural(p.films, 'film', 'films') : '', p.seasons ? plural(p.seasons, 'TV season', 'TV seasons') : ''].filter(Boolean).join(' · '))}</div></div>
-    <span class="badge">${p.count}</span></a>`).join('')}</div>`;
+  const seasonText = (w) => (w.media_type === 'tv' ? (w.seasons.length ? `Season${w.seasons.length > 1 ? 's' : ''} ${w.seasons.join(', ')}` : 'TV') : 'Film');
+  return `<div class="rank">${list.map((p, i) => `<div class="pp">
+    <button class="rank-row pp-row" data-pp="${i}" type="button" aria-expanded="false"><span class="pos">${i + 1}</span>${avatar(p)}
+      <div><div style="font-weight:700;line-height:1.25">${esc(p.name)}</div><div class="tiny">${esc([p.films ? plural(p.films, 'film', 'films') : '', p.seasons ? plural(p.seasons, 'TV season', 'TV seasons') : ''].filter(Boolean).join(' · '))}</div></div>
+      <span class="badge">${p.count}</span></button>
+    <div class="pp-works" hidden>
+      <div class="strip pp-strip">${(p.works || []).map((w) => `<a class="card-title" href="#/saved/${esc(w.id)}">${poster(w)}<div class="name">${esc(w.name)}</div><div class="meta">${esc(seasonText(w))}</div></a>`).join('')}</div>
+      <a class="btn small ghost" href="${esc(personHref(p))}">Full filmography ${icon('next')}</a>
+    </div></div>`).join('')}</div>`;
 }
 const hourLabel = (h) => `${String(h).padStart(2, '0')}:00`;
 function whenHtml(w) {
@@ -208,6 +214,8 @@ export async function recapView(view, ctx) {
     </div>`}`;
   view.addEventListener('click', (e) => {
     const pc = e.target.closest('[data-pc]');
+    const pp = e.target.closest('[data-pp]');
+    if (pp) { const box = pp.nextElementSibling; box.hidden = !box.hidden; pp.setAttribute('aria-expanded', String(!box.hidden)); return; }
     if (pc) { ctx.peopleTab = pc.dataset.pc; $$('#pcat [data-pc]', view).forEach((b) => b.classList.toggle('on', b === pc)); $('#plist', view).innerHTML = peopleList(r.people[ctx.peopleTab] || []); return; }
     const p = e.target.closest('[data-p]');
     if (p) { st.period = p.dataset.p; changed(); }
