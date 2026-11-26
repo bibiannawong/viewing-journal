@@ -1,14 +1,9 @@
-const cache = new Map();
-const MAX = 800;
-
 export class CatalogError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
 }
 
-/** GET JSON with a timeout and a small in-memory TTL cache. */
-export async function getJson(url, { headers = {}, ttl = 6 * 3600e3, fetchImpl = globalThis.fetch } = {}) {
-  const hit = cache.get(url);
-  if (hit && hit.exp > Date.now()) return hit.data;
+/** GET JSON with a timeout. Raw responses are not cached (they can be large); see memo(). */
+export async function getJson(url, { headers = {}, fetchImpl = globalThis.fetch } = {}) {
   let res;
   try {
     res = await fetchImpl(url, {
@@ -20,10 +15,20 @@ export async function getJson(url, { headers = {}, ttl = 6 * 3600e3, fetchImpl =
   }
   if (res.status === 404) throw new CatalogError('Not found in catalogue', 404);
   if (!res.ok) throw new CatalogError(`Catalogue error ${res.status} from ${new URL(url).host}`);
-  const data = await res.json();
-  if (cache.size > MAX) cache.delete(cache.keys().next().value);
-  cache.set(url, { data, exp: Date.now() + ttl });
-  return data;
+  return res.json();
+}
+
+/** Small LRU cache of *normalised* catalogue results, with in-flight de-duplication. */
+const memoStore = new Map();
+const MEMO_MAX = 400;
+export function memo(key, ttl, fn) {
+  const hit = memoStore.get(key);
+  if (hit && hit.exp > Date.now()) { memoStore.delete(key); memoStore.set(key, hit); return hit.value; }
+  const value = Promise.resolve().then(fn);
+  memoStore.set(key, { value, exp: Date.now() + ttl });
+  value.catch(() => memoStore.delete(key));
+  while (memoStore.size > MEMO_MAX) memoStore.delete(memoStore.keys().next().value);
+  return value;
 }
 
 export const yearOf = (d) => (d && /^\d{4}/.test(d) ? Number(String(d).slice(0, 4)) : null);

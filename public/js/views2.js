@@ -121,7 +121,33 @@ export async function listView(view, ctx, id) {
 
 // ---------------------------------------------------------------- recap
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const PEOPLE_TABS = [['actors', 'Actors'], ['actresses', 'Actresses'], ['directors', 'Directors'], ['writers', 'Writers']];
+const plural = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+function peopleList(list) {
+  if (!list.length) return '<p class="muted">No one here yet for this period.</p>';
+  return `<div class="rank">${list.map((p, i) => `<a class="rank-row" href="${esc(personHref(p))}"><span class="pos">${i + 1}</span>${avatar(p)}
+    <div><div style="font-weight:700;line-height:1.25">${esc(p.name)}</div><div class="tiny">${esc([p.films ? plural(p.films, 'film', 'films') : '', p.seasons ? plural(p.seasons, 'TV season', 'TV seasons') : ''].filter(Boolean).join(' · '))}</div></div>
+    <span class="badge">${p.count}</span></a>`).join('')}</div>`;
+}
+const hourLabel = (h) => `${String(h).padStart(2, '0')}:00`;
+function whenHtml(w) {
+  if (!w || !w.total) return '';
+  const maxD = Math.max(1, ...w.byWeekday.map((d) => d.count));
+  const maxH = Math.max(1, ...w.byHour.map((d) => d.count));
+  const headline = [w.busiestDay ? `You watch most on <strong>${esc(w.busiestDay)}s</strong>` : '', w.busiestHour != null ? `usually around <strong>${hourLabel(w.busiestHour)}–${hourLabel((w.busiestHour + 1) % 24)}</strong>` : ''].filter(Boolean).join(', ');
+  return `<section class="section"><div class="spread"><h2>When you watch</h2></div>
+    <p class="glance-facts" style="display:block;margin:6px 0 16px">${headline}.</p>
+    <div class="two-col">
+      <div><h3 class="group-title" style="margin-top:0">Day of the week</h3>
+        <div class="cols" style="--n:7">${w.byWeekday.map((d) => `<div class="c" title="${esc(d.name)}: ${d.count} watches, ${esc(fmtMins(d.minutes))}"><span>${d.count || ''}</span><i class="${d.count ? '' : 'zero'}" style="height:${Math.max(2, (d.count / maxD) * 110)}px;${d.name === w.busiestDay ? '' : 'opacity:.55'}"></i><span>${esc(d.name.slice(0, 3))}</span></div>`).join('')}</div></div>
+      <div><h3 class="group-title" style="margin-top:0">Time of day</h3>
+        ${w.timed ? `<div class="cols hours" style="--n:24">${w.byHour.map((h) => `<div class="c" title="${hourLabel(h.hour)}: ${h.count} watches"><i class="${h.count ? '' : 'zero'}" style="height:${Math.max(2, (h.count / maxH) * 110)}px;${h.hour === w.busiestHour ? '' : 'opacity:.55'}"></i><span>${h.hour % 6 === 0 ? hourLabel(h.hour).slice(0, 2) : ''}</span></div>`).join('')}</div>
+        <p class="tiny" style="margin-top:8px">Based on ${plural(w.timed, 'watch', 'watches')} with a time (${Math.round((w.timed / w.total) * 100)}%)</p>` : '<p class="muted">Add a time when you log a watch to see this.</p>'}</div>
+    </div></section>`;
+}
+
 export async function recapView(view, ctx) {
+  ctx.peopleTab = ctx.peopleTab || 'actors';
   const now = new Date();
   const st = ctx.recapState || (ctx.recapState = { period: 'month', year: now.getFullYear(), month: now.getMonth() + 1 });
   view.innerHTML = '<div class="page-head"><h1>Recap</h1></div><div class="loading">Crunching your nights in…</div>';
@@ -167,16 +193,22 @@ export async function recapView(view, ctx) {
     </div>
     ${calendar}
     ${bd.length > 1 ? `<section class="section"><div class="spread"><h2>${st.period === 'year' ? 'Month by month' : 'Year by year'}</h2><span class="tiny">hours watched</span></div>
-      <div class="cols" style="--n:${bd.length}">${bd.map((b) => `<div class="c" title="${esc(b.label)}: ${b.count} watches, ${esc(fmtMins(b.minutes))}"><span>${b.minutes ? Math.round(b.minutes / 60) : ''}</span><i class="${b.minutes ? '' : 'zero'}" style="height:${Math.max(2, (b.minutes / maxB) * 110)}px"></i><span>${esc(b.label)}</span></div>`).join('')}</div></section>` : ''}
+      <div class="cols${bd.length > 14 ? ' dense' : ''}" style="--n:${bd.length}">${bd.map((b, i) => `<div class="c" title="${esc(b.label)}: ${b.count} watches, ${esc(fmtMins(b.minutes))}">${bd.length > 14 ? '' : `<span>${b.minutes ? Math.round(b.minutes / 60) : ''}</span>`}<i class="${b.minutes ? '' : 'zero'}" style="height:${Math.max(2, (b.minutes / maxB) * 110)}px"></i><span>${bd.length <= 14 ? esc(b.label) : (i === 0 || i === bd.length - 1 || +b.label % 5 === 0) ? esc(st.period === 'all' ? `’${b.label.slice(2)}` : b.label) : ''}</span></div>`).join('')}</div>
+      ${bd.length > 14 ? `<p class="tiny" style="margin-top:8px">Busiest year: ${esc((() => { const top = bd.reduce((a, b) => (b.minutes > a.minutes ? b : a)); return `${top.label}, ${fmtMins(top.minutes)}`; })())}</p>` : ''}</section>` : ''}
+    ${whenHtml(r.when)}
     <div class="two-col section">
-      <section><h2 style="margin-bottom:14px">Top genres</h2>${r.topGenres.length ? `<div class="bars">${r.topGenres.map((g) => `<div class="bar"><span>${esc(g.name)}</span><span class="track"><span class="fill" style="display:block;width:${(g.count / maxG) * 100}%"></span></span><span class="n">${g.count}</span></div>`).join('')}</div>` : '<p class="muted">No genre data.</p>'}</section>
-      <section><h2 style="margin-bottom:14px">Most-watched people</h2>${r.topPeople.length ? `<div class="rank">${r.topPeople.map((p, i) => `<a class="rank-row" href="${esc(personHref(p))}"><span class="pos">${i + 1}</span>${avatar(p)}<div><div style="font-weight:700;line-height:1.25">${esc(p.name)}</div><div class="tiny">${esc(p.roles.map((x) => ({ cast: 'actor', director: 'director', writer: 'writer', creator: 'creator' }[x])).join(', '))} · ${p.titles} title${p.titles === 1 ? '' : 's'}</div></div><span class="badge">${p.count}×</span></a>`).join('')}</div>` : '<p class="muted">Credits appear here once titles have cast or crew.</p>'}</section>
+      <section><h2>Top genres</h2><p class="tiny" style="margin:4px 0 14px">Films, and TV counted once per season</p>${r.topGenres.length ? `<div class="bars">${r.topGenres.map((g) => `<div class="bar"><span>${esc(g.name)}</span><span class="track"><span class="fill" style="display:block;width:${(g.count / maxG) * 100}%"></span></span><span class="n">${g.count}</span></div>`).join('')}</div>` : '<p class="muted">No genre data.</p>'}</section>
+      <section><div class="spread" style="margin-bottom:12px"><h2>Most-watched people</h2></div>
+        <div class="seg tight" id="pcat" style="margin-bottom:12px">${PEOPLE_TABS.map(([k, label]) => `<button data-pc="${k}" class="${ctx.peopleTab === k ? 'on' : ''}" type="button">${label}</button>`).join('')}</div>
+        <div id="plist">${peopleList(r.people[ctx.peopleTab] || [])}</div></section>
     </div>
     <div class="two-col section">
       <section><h2 style="margin-bottom:14px">Highest rated</h2>${rankTitles(r.highestRated, (x) => `<span class="rating">${x.rating}</span>`)}</section>
-      <section><h2 style="margin-bottom:14px">Most watched</h2>${rankTitles(r.mostWatched, (x) => `<span class="badge">${x.count}× · ${esc(fmtMins(x.minutes))}</span>`)}</section>
+      <section><h2>Most watched</h2><p class="tiny" style="margin:4px 0 14px">By time spent</p>${rankTitles(r.mostWatched, (x) => `<span class="badge">${x.media_type === 'tv' ? `${x.count} ep${x.count === 1 ? '' : 's'}` : `${x.count}×`} · ${esc(fmtMins(x.minutes))}</span>`)}</section>
     </div>`}`;
   view.addEventListener('click', (e) => {
+    const pc = e.target.closest('[data-pc]');
+    if (pc) { ctx.peopleTab = pc.dataset.pc; $$('#pcat [data-pc]', view).forEach((b) => b.classList.toggle('on', b === pc)); $('#plist', view).innerHTML = peopleList(r.people[ctx.peopleTab] || []); return; }
     const p = e.target.closest('[data-p]');
     if (p) { st.period = p.dataset.p; changed(); }
     const s = e.target.closest('[data-step]');

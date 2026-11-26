@@ -32,17 +32,17 @@ test('monthly recap totals, rankings, calendar and comparison', () => {
   assert.deepEqual(r.totals, { minutes: 155 + 57 + 53 + 50 + 116 + 40, watches: 6, movies: 2, episodes: 4, rewatches: 1, activeDays: 5, longestStreak: 3, titles: 3, avgRating: 8.8 });
   assert.equal(r.calendar.length, 30);
   assert.deepEqual(r.calendar[2], { date: '2026-11-03', count: 2, minutes: 103 });
-  assert.equal(r.topGenres[0].name, 'Drama'); // 4 Severance + 1 Arrival
-  assert.equal(r.topGenres[0].count, 5);
+  assert.equal(r.topGenres[0].name, 'Drama', 'Severance counts once (one season) + Arrival');
+  assert.equal(r.topGenres[0].count, 2);
   assert.equal(r.highestRated[0].name, 'Arrival');
   assert.equal(r.highestRated[0].rating, 10);
   assert.equal(r.highestRated.find((t) => t.name === 'Severance').rating, 8, 'average of rated watches');
-  assert.equal(r.mostWatched[0].name, 'Severance');
+  assert.equal(r.mostWatched[0].name, 'Severance', 'most time spent');
   assert.equal(r.mostWatched[0].count, 4);
-  assert.equal(r.topPeople[0].name, 'Adam Scott');
   const denis = r.topPeople.find((p) => p.name === 'Denis Villeneuve');
+  assert.equal(r.topPeople[0].name, 'Denis Villeneuve', 'two films beat one TV season');
   assert.equal(denis.count, 2);
-  assert.equal(denis.titles, 2);
+  assert.equal(r.topPeople.find((p) => p.name === 'Adam Scott').count, 1, 'four episodes of one season count once');
   assert.ok(!r.topPeople.some((p) => p.name === 'Extra'), 'deep-billed cast are not counted');
   // October: one Dune watch.
   assert.equal(r.previous.range.label, 'October 2026');
@@ -74,4 +74,39 @@ test('yearly and all-time recaps', () => {
   const empty = computeRecap([], { period: 'all' });
   assert.equal(empty.totals.watches, 0);
   assert.deepEqual(empty.breakdown, []);
+});
+
+test('people split into actors, actresses, directors and writers; TV counts per season', () => {
+  const show = { id: 'b', name: 'The Bear', media_type: 'tv', genres: ['Comedy'], credits: [
+    { key: 'p1', name: 'Jeremy Allen White', role: 'cast', order: 0, gender: 'male' },
+    { key: 'p2', name: 'Ayo Edebiri', role: 'cast', order: 1, gender: 'female' },
+    { key: 'p3', name: 'Christopher Storer', role: 'creator' }] };
+  const film = { id: 'f', name: 'Bottoms', media_type: 'movie', genres: ['Comedy'], credits: [
+    { key: 'p2', name: 'Ayo Edebiri', role: 'cast', order: 1, gender: 'female' },
+    { key: 'p4', name: 'Emma Seligman', role: 'director' }, { key: 'p4', name: 'Emma Seligman', role: 'writer' }] };
+  const rows = [];
+  for (let s = 1; s <= 2; s++) for (let e = 1; e <= 10; e++) rows.push({ title: show, season: s, episode: e, watched_on: '2026-03-0' + ((e % 9) + 1), runtime: 30 });
+  rows.push({ title: film, watched_on: '2026-03-05', runtime: 90 }, { title: film, watched_on: '2026-03-06', runtime: 90, is_rewatch: true });
+  const r = computeRecap(rows, { period: 'all' });
+  assert.deepEqual(r.people.actresses.map((p) => [p.name, p.count, p.seasons, p.films]), [['Ayo Edebiri', 3, 2, 1]], '2 seasons + 1 film (rewatch counts once)');
+  assert.deepEqual(r.people.actors.map((p) => [p.name, p.count]), [['Jeremy Allen White', 2]]);
+  assert.deepEqual(r.people.directors.map((p) => p.name), ['Emma Seligman']);
+  assert.deepEqual(r.people.writers.map((p) => p.name).sort(), ['Christopher Storer', 'Emma Seligman'], 'creators count as writers');
+  assert.equal(r.topGenres[0].count, 3, 'Comedy: two seasons and one film');
+});
+
+test('when you watch: day of week and hour of day', () => {
+  const t = { id: 'x', name: 'X', media_type: 'movie', genres: [], credits: [] };
+  const rows = [
+    { title: t, watched_on: '2026-11-27', watched_time: '21:15', runtime: 100 }, // Friday
+    { title: t, watched_on: '2026-11-20', watched_time: '21:45', runtime: 100 }, // Friday
+    { title: t, watched_on: '2026-11-22', watched_time: '14:00', runtime: 100 }, // Sunday
+    { title: t, watched_on: '2026-11-23', runtime: 100 },                         // Monday, no time
+  ];
+  const r = computeRecap(rows, { period: 'all' });
+  assert.equal(r.when.busiestDay, 'Friday');
+  assert.equal(r.when.busiestHour, 21);
+  assert.deepEqual([r.when.timed, r.when.total], [3, 4]);
+  assert.deepEqual(r.when.byWeekday.map((d) => d.count), [1, 0, 0, 0, 2, 0, 1]);
+  assert.equal(r.when.byHour[14].count, 1);
 });

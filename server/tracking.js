@@ -27,7 +27,7 @@ export function computeTracking(shows, { today, days = 14 }) {
       if (remaining.length) {
         upNext.push({
           title: s.title, network: s.network || null, next: remaining[0], behind: remaining.length,
-          aired: aired.length, watched: aired.length - remaining.length, // how far through the aired episodes you are
+          aired: (s.earlierAired || 0) + aired.length, watched: (s.earlierAired || 0) + aired.length - remaining.length, // how far through the aired episodes you are
           last_watched_on: logged.map((w) => w.watched_on).sort().pop(),
         });
       }

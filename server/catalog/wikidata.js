@@ -106,7 +106,7 @@ export function wikidataProvider(opts = {}) {
     },
 
     async episodes() {
-      return { network: null, episodes: [] };
+      return { network: null, episodes: [], earlierAired: 0 };
     },
 
     async person(qid) {

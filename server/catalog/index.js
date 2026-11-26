@@ -1,7 +1,7 @@
 import { tmdbProvider } from './tmdb.js';
 import { tvmazeProvider } from './tvmaze.js';
 import { wikidataProvider } from './wikidata.js';
-import { CatalogError, norm, parseRef, parsePersonKey } from './util.js';
+import { CatalogError, norm, parseRef, parsePersonKey, memo } from './util.js';
 
 export { CatalogError, norm, parseRef };
 
@@ -38,7 +38,7 @@ export function createCatalog({ tmdbKey, providers } = {}) {
     async search(q, type) {
       q = String(q || '').trim();
       if (q.length < 2) return { titles: [], people: [] };
-      if (primary) return pick(primary).search(q, type);
+      if (primary) return memo(`s|${type || ''}|${q.toLowerCase()}`, 3600e3, () => pick(primary).search(q, type));
       const jobs = [];
       if (type !== 'movie' && p.tvmaze) jobs.push(p.tvmaze.search(q, 'tv'));
       if (type !== 'tv' && p.wikidata) jobs.push(p.wikidata.search(q, type === 'movie' ? 'movie' : undefined));
@@ -54,24 +54,25 @@ export function createCatalog({ tmdbKey, providers } = {}) {
     async title(ref) {
       const { source, media_type, id } = parseRef(ref);
       if (source === 'manual') throw new CatalogError('Manual titles have no catalogue entry', 404);
-      return pick(source).title(media_type, id);
+      return memo(`t|${ref}`, 6 * 3600e3, () => pick(source).title(media_type, id));
     },
 
     async season(ref, n) {
       const { source, id } = parseRef(ref);
       if (source === 'manual') return { season: Number(n), episodes: [] };
-      return pick(source).season(id, n);
+      return memo(`se|${ref}|${n}`, 6 * 3600e3, () => pick(source).season(id, n));
     },
 
-    async episodes(ref) {
+    /** All episodes with air dates; with fromSeason, only that season onwards (plus counts for earlier ones). */
+    async episodes(ref, { fromSeason = 1 } = {}) {
       const { source, id } = parseRef(ref);
-      if (source === 'manual') return { network: null, episodes: [] };
-      return pick(source).episodes(id);
+      if (source === 'manual') return { network: null, episodes: [], earlierAired: 0 };
+      return memo(`ep|${ref}|${fromSeason}`, 3 * 3600e3, () => pick(source).episodes(id, { fromSeason, title: () => this.title(ref) }));
     },
 
     async person(key) {
       const { source, id } = parsePersonKey(key);
-      return pick(source).person(id);
+      return memo(`p|${key}`, 6 * 3600e3, () => pick(source).person(id));
     },
   };
 }

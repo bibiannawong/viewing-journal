@@ -51,7 +51,8 @@ test('starts empty, then a watch logged on one device is read from a separate se
   assert.equal(w.watched_time, '21:15');
   assert.equal(w.rating, 9);
   assert.equal(w.notes, 'IMAX, incredible sound');
-  assert.equal(w.title.credits.find((c) => c.role === 'director').name, 'Denis Villeneuve');
+  assert.equal(w.title.credits, undefined, 'history rows stay light');
+  assert.equal((await desktop.get(`/api/titles/${w.title_id}`)).data.title.credits.find((c) => c.role === 'director').name, 'Denis Villeneuve');
 
   // Edit on desktop, read back on phone.
   const edited = await desktop.patch(`/api/watches/${w.id}`, { rating: 10, watched_time: null });

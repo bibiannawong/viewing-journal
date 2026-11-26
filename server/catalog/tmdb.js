@@ -61,7 +61,7 @@ export function tmdbProvider(credential, opts = {}) {
       }
       return {
         ref: `tmdb:tv:${d.id}`, source: 'tmdb', source_id: String(d.id), media_type: 'tv',
-        name: d.name, year: yearOf(d.first_air_date), poster: img(d.poster_path, 'w500'),
+        name: d.name, year: yearOf(d.first_air_date), poster: img(d.poster_path, 'w500'), network: d.networks?.[0]?.name || null,
         backdrop: img(d.backdrop_path, 'w1280'), overview: d.overview || '',
         runtime: (d.episode_run_time || [])[0] || d.last_episode_to_air?.runtime || null,
         genres: (d.genres || []).map((g) => g.name),
@@ -83,13 +83,15 @@ export function tmdbProvider(credential, opts = {}) {
       };
     },
 
-    async episodes(id) {
-      const d = await get(`/tv/${id}`, { append_to_response: 'credits,aggregate_credits' });
-      const nums = (d.seasons || []).filter((x) => x.season_number > 0 && x.episode_count > 0).map((x) => x.season_number);
-      const seasons = await Promise.all(nums.map((n) => this.season(id, n).catch(() => ({ episodes: [] }))));
+    async episodes(id, { fromSeason = 1, title } = {}) {
+      const d = title ? await title() : await this.title('tv', id);
+      const seasons = (d.seasons || []).filter((x) => x.number > 0 && x.episode_count > 0);
+      const later = seasons.filter((x) => x.number >= fromSeason);
+      const loaded = await Promise.all(later.map((x) => this.season(id, x.number).catch(() => ({ episodes: [] }))));
       return {
-        network: d.networks?.[0]?.name || null,
-        episodes: seasons.flatMap((x) => x.episodes).map((e) => ({ ...e, airstamp: null })),
+        network: d.network || null,
+        earlierAired: seasons.filter((x) => x.number < fromSeason).reduce((n, x) => n + x.episode_count, 0),
+        episodes: loaded.flatMap((x) => x.episodes).map(({ still, ...e }) => ({ ...e, airstamp: null })),
       };
     },
 

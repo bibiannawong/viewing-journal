@@ -4,7 +4,7 @@
   "description": "Private viewing journal: log films and TV, discover through cast and crew, see recaps.",
   "main": "server/index.js",
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node --max-old-space-size=400 server/index.js",
     "dev": "DATABASE_URL=${DATABASE_URL:-pglite} node --watch server/index.js",
     "test": "node --test test/*.test.js"
   },

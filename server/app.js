@@ -175,20 +175,40 @@ export function createApp({ db, catalog, config = {} }) {
     return {
       total: count.rows[0].n,
       items: rows.map((r) => {
-        const title = titleOut(r.title);
-        const people = nq ? title.credits.filter((c) => c.name.toLowerCase().includes(nq)).map((c) => c.name) : [];
+        const { credits, overview, ...title } = titleOut(r.title);
+        const people = nq ? credits.filter((c) => c.name.toLowerCase().includes(nq)).map((c) => c.name) : [];
         return { ...r, title, matched_people: [...new Set(people)].slice(0, 3) };
       }),
     };
   }
 
-  async function allWatchesForStats(userId) {
-    const { rows } = await db.query(
-      `select w.id, w.watched_on, w.rating, w.is_rewatch, w.season, w.episode, coalesce(w.runtime, t.runtime, 0) as runtime,
-              jsonb_build_object('id', t.id, 'name', t.name, 'media_type', t.media_type, 'poster_url', t.poster_url,
-                'year', t.year, 'genres', to_jsonb(t.genres), 'credits', t.credits) as title
-       from watches w join titles t on t.id = w.title_id and t.user_id = w.user_id where w.user_id = $1`, [userId]);
-    return rows;
+  // Per-user caches for heavy read-only results, cleared whenever that user changes anything.
+  const userCache = new Map();
+  const cached = (userId, key, fn) => {
+    let c = userCache.get(userId);
+    if (!c) { c = new Map(); userCache.set(userId, c); if (userCache.size > 20) userCache.delete(userCache.keys().next().value); }
+    if (!c.has(key)) { const p = Promise.resolve().then(fn); c.set(key, p); p.catch(() => c.delete(key)); }
+    return c.get(key);
+  };
+  const forget = (userId) => userCache.delete(userId);
+
+  /** Lean rows for recaps: each title is loaded once and shared, with only the credits recaps use. */
+  function allWatchesForStats(userId) {
+    return cached(userId, 'stats', async () => {
+      const [t, w] = await Promise.all([
+        db.query(`select id, name, media_type, poster_url, year, genres,
+            coalesce((select jsonb_agg(jsonb_build_object('key', c->>'key', 'name', c->>'name', 'role', c->>'role',
+                'gender', c->>'gender', 'photo', c->>'photo', 'order', (c->>'order')::int))
+              from jsonb_array_elements(credits) c
+              where c->>'role' in ('director', 'writer', 'creator') or (c->>'role' = 'cast' and coalesce((c->>'order')::int, 99) < 8)), '[]'::jsonb) as credits
+          from titles where user_id = $1`, [userId]),
+        db.query(`select w.id, w.title_id, w.watched_on, to_char(w.watched_time, 'HH24:MI') as watched_time, w.rating, w.is_rewatch,
+            w.season, w.episode, coalesce(w.runtime, t.runtime, 0) as runtime
+          from watches w join titles t on t.id = w.title_id and t.user_id = w.user_id where w.user_id = $1`, [userId]),
+      ]);
+      const titles = new Map(t.rows.map((x) => [x.id, x]));
+      return w.rows.map(({ title_id, ...x }) => ({ ...x, title: titles.get(title_id) }));
+    });
   }
 
   async function listsFor(userId) {
@@ -539,23 +559,33 @@ export function createApp({ db, catalog, config = {} }) {
   // Episode tracking: up next (episodes behind) and upcoming schedule
   route('GET', '/api/tracking', async ({ user, query }) => {
     const today = isDate(query.today) ? query.today : new Date().toISOString().slice(0, 10);
-    const { rows: shows } = await db.query(
-      `select t.* from titles t where t.user_id = $1 and t.media_type = 'tv' and t.source <> 'manual'
-         and (exists (select 1 from watches w where w.title_id = t.id)
-              or exists (select 1 from list_items i where i.title_id = t.id))
-       order by (select max(watched_on) from watches w where w.title_id = t.id) desc nulls last limit 40`, [user.id]);
-    const { rows: ws } = await db.query(
-      `select w.title_id, w.season, w.episode, w.watched_on from watches w join titles t on t.id = w.title_id and t.user_id = w.user_id
-       where w.user_id = $1 and t.media_type = 'tv' and w.episode is not null`, [user.id]);
-    let failed = 0;
-    const input = (await mapLimit(shows, 4, async (t) => {
-      const title = titleOut(t);
-      try {
-        const { network, episodes } = await catalog.episodes(title.ref);
-        return { title, network, episodes, watches: ws.filter((w) => w.title_id === t.id) };
-      } catch { failed++; return null; }
-    })).filter(Boolean);
-    return { ...computeTracking(input, { today, days: 14 }), failed };
+    return cached(user.id, `tracking|${today}`, async () => {
+      // Shows watched in the last two years (most recent first), plus TV on your lists.
+      const { rows: shows } = await db.query(
+        `select t.*, (select max(watched_on) from watches w where w.title_id = t.id) as last_on,
+                (select max(season) from watches w where w.title_id = t.id and w.episode is not null) as max_season
+         from titles t where t.user_id = $1 and t.media_type = 'tv' and t.source <> 'manual'
+           and ((select max(watched_on) from watches w where w.title_id = t.id) >= ($2::date - interval '2 years')
+                or exists (select 1 from list_items i where i.title_id = t.id))
+         order by last_on desc nulls last limit 36`, [user.id, today]);
+      const ids = shows.map((t) => t.id);
+      const { rows: ws } = ids.length ? await db.query(
+        `select title_id, season, episode, watched_on from watches where user_id = $1 and title_id = any($2::uuid[]) and episode is not null`, [user.id, ids]) : { rows: [] };
+      let failed = 0;
+      const input = (await mapLimit(shows, 4, async (t) => {
+        const title = titleOut(t);
+        try {
+          let fromSeason = t.max_season || 1;
+          if (!t.max_season) {
+            const d = await catalog.title(title.ref);
+            fromSeason = Math.max(1, ...(d.seasons || []).filter((x) => x.number > 0).map((x) => x.number));
+          }
+          const { network, episodes, earlierAired } = await catalog.episodes(title.ref, { fromSeason });
+          return { title, network, episodes, earlierAired: earlierAired || 0, watches: ws.filter((w) => w.title_id === t.id) };
+        } catch { failed++; return null; }
+      })).filter(Boolean);
+      return { ...computeTracking(input, { today, days: 14 }), failed };
+    });
   });
 
   // Lists
@@ -696,6 +726,7 @@ export function createApp({ db, catalog, config = {} }) {
       if (r.opts.auth && !user) throw new HttpError(401, 'Please sign in');
       const body = req.method === 'GET' ? {} : await readBody(req);
       const out = await r.handler({ req, res, body, params, query: Object.fromEntries(url.searchParams), user, secure });
+      if (req.method !== 'GET' && user) forget(user.id);
       json(200, out);
     } catch (e) {
       const status = e instanceof HttpError || e instanceof CatalogError ? e.status : e.status || 500;

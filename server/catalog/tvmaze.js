@@ -64,14 +64,15 @@ export function tvmazeProvider(opts = {}) {
       };
     },
 
-    async episodes(id) {
+    async episodes(id, { fromSeason = 1 } = {}) {
       const [s, eps] = await Promise.all([
         get(`/shows/${id}?embed[]=cast&embed[]=crew&embed[]=seasons`),
         get(`/shows/${id}/episodes?specials=0`),
       ]);
       return {
         network: s.network?.name || s.webChannel?.name || null,
-        episodes: eps.map((e) => ({ season: e.season, episode: e.number, name: e.name, airdate: e.airdate || null, airstamp: e.airstamp || null, runtime: e.runtime || null })),
+        earlierAired: eps.filter((e) => e.season < fromSeason && e.airdate).length,
+        episodes: eps.filter((e) => e.season >= fromSeason).map((e) => ({ season: e.season, episode: e.number, name: e.name, airdate: e.airdate || null, airstamp: e.airstamp || null, runtime: e.runtime || null })),
       };
     },
 

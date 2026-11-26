@@ -328,3 +328,11 @@ label.f { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var
   .hero-info > h1 { grid-column: 2; grid-row: 1; align-self: end; font-size: clamp(28px, 8vw, 40px); }
   .hero-info > :not(h1) { grid-column: 1 / -1; }
 }
+
+.cols.hours { gap: 2px; }
+.cols.hours .c span { font-size: 11px; }
+.cols.dense { gap: 2px; }
+.cols.dense .c span { font-size: 11px; white-space: nowrap; }
+.seg.tight { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
+.seg.tight button { padding: 0 10px; font-size: 14px; flex: none; }
+.cols .c span { min-height: 15px; line-height: 15px; }

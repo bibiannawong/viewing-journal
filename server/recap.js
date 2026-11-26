@@ -44,7 +44,7 @@ export function featuredPeople(credits = []) {
     const lead = c.role === 'cast' && (c.order ?? 99) < 8;
     if (!lead && !['director', 'writer', 'creator'].includes(c.role)) continue;
     const id = c.key || `name:${c.name.toLowerCase()}`;
-    const cur = out.get(id) || { key: c.key || null, name: c.name, photo: c.photo || null, roles: new Set() };
+    const cur = out.get(id) || { key: c.key || null, name: c.name, photo: c.photo || null, gender: c.gender || null, roles: new Set() };
     cur.roles.add(c.role);
     out.set(id, cur);
   }
@@ -70,6 +70,16 @@ export function summarize(ws) {
 
 const tally = (map, key, init) => { if (!map.has(key)) map.set(key, init()); return map.get(key); };
 const titleCard = (t) => ({ id: t.id, name: t.name, media_type: t.media_type, poster_url: t.poster_url || null, year: t.year || null });
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** A film counts once; a TV show counts once per season watched (not per episode). */
+const unitOf = (w) => (w.title.media_type === 'tv' ? `s:${w.title.id}:${w.season ?? 0}` : `m:${w.title.id}`);
+const categoryOf = (p) => {
+  const cats = [];
+  if (p.roles.has('cast')) cats.push(p.gender === 'female' ? 'actresses' : 'actors');
+  if (p.roles.has('director')) cats.push('directors');
+  if (p.roles.has('writer') || p.roles.has('creator')) cats.push('writers');
+  return cats;
+};
 
 export function computeRecap(all, opts) {
   const range = periodRange(opts, all.map((w) => w.watched_on));
@@ -79,34 +89,63 @@ export function computeRecap(all, opts) {
 
   const genres = new Map(), titles = new Map(), people = new Map();
   for (const w of ws) {
+    const unit = unitOf(w);
     for (const g of w.title.genres || []) {
-      const e = tally(genres, g, () => ({ name: g, count: 0, minutes: 0 }));
-      e.count++; e.minutes += w.runtime || 0;
+      const e = tally(genres, g, () => ({ name: g, units: new Set(), minutes: 0 }));
+      e.units.add(unit); e.minutes += w.runtime || 0;
     }
-    const t = tally(titles, w.title.id, () => ({ ...titleCard(w.title), count: 0, minutes: 0, ratings: [] }));
+    const t = tally(titles, w.title.id, () => ({ ...titleCard(w.title), count: 0, minutes: 0, ratings: [], seasons: new Set() }));
     t.count++; t.minutes += w.runtime || 0;
+    if (w.title.media_type === 'tv') t.seasons.add(w.season ?? 0);
     if (w.rating) t.ratings.push(w.rating);
     for (const [id, p] of featuredPeople(w.title.credits)) {
-      const e = tally(people, id, () => ({ key: p.key, name: p.name, photo: p.photo, roles: new Set(), count: 0, minutes: 0, titles: new Set() }));
-      e.count++; e.minutes += w.runtime || 0; e.titles.add(w.title.id);
+      const e = tally(people, id, () => ({ key: p.key, name: p.name, photo: p.photo, gender: null, roles: new Set(), units: new Set(), films: new Set(), seasons: new Set(), minutes: 0, titles: new Set() }));
+      e.units.add(unit); e.minutes += w.runtime || 0; e.titles.add(w.title.id);
+      (w.title.media_type === 'tv' ? e.seasons : e.films).add(unit);
       p.roles.forEach((r) => e.roles.add(r));
       if (!e.photo && p.photo) e.photo = p.photo;
+      if (!e.gender && p.gender) e.gender = p.gender;
     }
   }
-  const titleList = [...titles.values()].map(({ ratings, ...t }) => ({
-    ...t, rating: ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10 : null,
+  const titleList = [...titles.values()].map(({ ratings, seasons, ...t }) => ({
+    ...t, seasons: seasons.size,
+    rating: ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10 : null,
   }));
+  const personList = [...people.values()].map((p) => ({
+    key: p.key, name: p.name, photo: p.photo, gender: p.gender, roles: [...p.roles], categories: categoryOf(p),
+    count: p.units.size, films: p.films.size, seasons: p.seasons.size, titles: p.titles.size, minutes: p.minutes,
+  })).sort((a, b) => b.count - a.count || b.minutes - a.minutes);
+  const top = (cat) => personList.filter((p) => p.categories.includes(cat)).slice(0, 10);
+
+  // When you watch: day of week (all watches) and hour of day (watches with a time).
+  const byWeekday = WEEKDAYS.map((name) => ({ name, count: 0, minutes: 0 }));
+  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, count: 0, minutes: 0 }));
+  let timed = 0;
+  for (const w of ws) {
+    const d = new Date(w.watched_on + 'T12:00:00Z').getUTCDay();
+    const wd = byWeekday[(d + 6) % 7];
+    wd.count++; wd.minutes += w.runtime || 0;
+    if (w.watched_time && /^\d{2}:\d{2}/.test(w.watched_time)) {
+      const hr = byHour[+w.watched_time.slice(0, 2)];
+      hr.count++; hr.minutes += w.runtime || 0; timed++;
+    }
+  }
+  const peak = (arr) => arr.reduce((a, b) => (b.count > a.count ? b : a), arr[0]);
 
   const recap = {
     range,
     totals,
-    topGenres: [...genres.values()].sort((a, b) => b.count - a.count || b.minutes - a.minutes).slice(0, 8),
+    topGenres: [...genres.values()].map(({ units, ...g }) => ({ ...g, count: units.size }))
+      .sort((a, b) => b.count - a.count || b.minutes - a.minutes).slice(0, 8),
     highestRated: titleList.filter((t) => t.rating).sort((a, b) => b.rating - a.rating || b.count - a.count).slice(0, 8),
-    mostWatched: [...titleList].sort((a, b) => b.count - a.count || b.minutes - a.minutes).slice(0, 8),
-    topPeople: [...people.values()]
-      .map((p) => ({ ...p, roles: [...p.roles], titles: p.titles.size }))
-      .sort((a, b) => b.count - a.count || b.titles - a.titles || b.minutes - a.minutes)
-      .slice(0, 10),
+    mostWatched: [...titleList].sort((a, b) => b.minutes - a.minutes || b.count - a.count).slice(0, 8),
+    topPeople: personList.slice(0, 10),
+    people: { actors: top('actors'), actresses: top('actresses'), directors: top('directors'), writers: top('writers') },
+    when: {
+      byWeekday, byHour, timed, total: ws.length,
+      busiestDay: ws.length ? peak(byWeekday).name : null,
+      busiestHour: timed ? peak(byHour).hour : null,
+    },
     streak: longestStreak(ws.map((w) => w.watched_on)),
   };
 
