@@ -1,0 +1,370 @@
+import { api } from './api.js';
+import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, typeLabel, titleHref, personHref, debounce, toast, confirmSheet } from './ui.js';
+import { openLog, openSearch, changed } from './sheets.js';
+import { stubRow, bindStubs, titleCard } from './views.js';
+
+// ---------------------------------------------------------------- history
+export async function historyView(view, ctx) {
+  const st = { q: ctx.query.q || '', type: '', items: [], total: 0 };
+  view.innerHTML = `
+    <div class="page-head"><h1>History</h1>
+      <div class="searchbox">${icon('search')}<input type="search" id="hq" placeholder="Search by title, actor, director or note" value="${esc(st.q)}" autocomplete="off"></div>
+      <div class="spread"><div class="chips"><button class="chip on" data-t="" type="button">Everything</button><button class="chip" data-t="movie" type="button">Films</button><button class="chip" data-t="tv" type="button">TV</button></div><span class="tiny" id="hcount"></span></div>
+    </div>
+    <div id="hlist"><div class="loading">Loading…</div></div>
+    <div class="row" style="justify-content:center;margin-top:18px"><button class="btn" id="more" type="button" hidden>Load more</button></div>`;
+  const out = $('#hlist', view);
+  let seq = 0;
+  async function load(reset) {
+    const my = ++seq;
+    if (reset) { st.items = []; }
+    const r = await api.watches({ q: st.q, type: st.type, limit: 60, offset: st.items.length });
+    if (my !== seq) return;
+    st.items = st.items.concat(r.items); st.total = r.total;
+    $('#hcount', view).textContent = `${r.total.toLocaleString('en-GB')} watch${r.total === 1 ? '' : 'es'}`;
+    $('#more', view).hidden = st.items.length >= st.total;
+    if (!st.items.length) {
+      out.innerHTML = st.q || st.type ? `<div class="empty">Nothing in your history matches “${esc(st.q)}”.</div>`
+        : `<div class="empty"><h2>No watches yet</h2><div class="row" style="justify-content:center"><button class="btn primary" data-action="quick-log" type="button">${icon('plus')} Log a watch</button><a class="btn" href="#/data">Import</a></div></div>`;
+      return;
+    }
+    const groups = [];
+    for (const w of st.items) {
+      const k = w.watched_on.slice(0, 7);
+      if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, items: [] });
+      groups[groups.length - 1].items.push(w);
+    }
+    out.innerHTML = groups.map((g) => `<div class="month-head">${esc(fmtDate(g.k + '-01', { month: 'long', year: 'numeric' }))}<span>${g.items.length}${st.items.length < st.total && g === groups[groups.length - 1] ? '+' : ''}</span></div><div class="stubs">${g.items.map(stubRow).join('')}</div>`).join('');
+  }
+  const run = debounce(() => { history.replaceState(null, '', st.q ? `#/history?q=${encodeURIComponent(st.q)}` : '#/history'); load(true).catch((e) => { out.innerHTML = `<div class="err">${esc(e.message)}</div>`; }); }, 220);
+  $('#hq', view).addEventListener('input', (e) => { st.q = e.target.value.trim(); run(); });
+  view.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-t]');
+    if (c) { st.type = c.dataset.t; $$('[data-t]', view).forEach((x) => x.classList.toggle('on', x === c)); run(); }
+    if (e.target.id === 'more') load(false);
+  });
+  bindStubs(view, () => st.items);
+  await load(true);
+}
+
+// ---------------------------------------------------------------- lists
+const collage = (posters) => {
+  const ps = (posters || []).filter((p) => /^https:\/\//.test(p)).slice(0, 4);
+  if (!ps.length) return `<div class="collage one"><div class="ph" style="--h:340">${icon('bookmark').replace('<svg', '<svg width="34" height="34" style="fill:none;stroke:currentColor;stroke-width:1.6"')}</div></div>`;
+  return `<div class="collage ${ps.length < 4 ? 'one' : ''}">${(ps.length < 4 ? ps.slice(0, 1) : ps).map((p) => `<img src="${esc(p)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join('')}</div>`;
+};
+export async function listsView(view, ctx) {
+  view.innerHTML = '<div class="page-head"><h1>Lists</h1></div><div class="loading">Loading…</div>';
+  const { lists } = await api.lists();
+  ctx.watchlistId = lists.find((l) => l.is_watchlist)?.id;
+  view.innerHTML = `
+    <div class="page-head"><div class="spread"><h1>Lists</h1><button class="btn" data-new type="button">${icon('plus')} New list</button></div></div>
+    <form class="row" id="newlist" hidden style="margin-bottom:18px;flex-wrap:nowrap"><input type="text" name="name" placeholder="List name, e.g. Hong Kong cinema" maxlength="120" aria-label="List name"><button class="btn primary" type="submit">Create</button></form>
+    <div class="lists">${lists.map((l) => `<a class="list-card" href="#/list/${esc(l.id)}">${collage(l.posters)}<div><h3>${esc(l.name)}</h3><div class="tiny">${l.count} title${l.count === 1 ? '' : 's'}${l.is_watchlist ? ' · to watch' : ''}</div></div></a>`).join('')}</div>`;
+  view.addEventListener('click', (e) => { if (e.target.closest('[data-new]')) { $('#newlist', view).hidden = false; $('#newlist input', view).focus(); } });
+  $('#newlist', view).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = new FormData(e.target).get('name').trim();
+    if (!name) return;
+    try { const { list } = await api.addList(name); location.hash = `#/list/${list.id}`; } catch (err) { toast(err.message, { bad: true }); }
+  });
+}
+
+export async function listView(view, ctx, id) {
+  view.innerHTML = '<div class="loading">Loading…</div>';
+  const { list, items } = await api.list(id);
+  document.title = `${list.name} · Viewing Journal`;
+  let filter = '';
+  view.innerHTML = `
+    <div class="page-head">
+      <a class="btn small ghost" href="#/lists" style="justify-self:start">${icon('back')} Lists</a>
+      <div class="spread"><h1 id="lname">${esc(list.name)}</h1>
+        <div class="row"><button class="btn primary" data-addtitles type="button">${icon('plus')} Add titles</button>
+        ${list.is_watchlist ? '' : `<button class="btn" data-rename type="button">Rename</button><button class="btn danger icon" data-dellist type="button" aria-label="Delete list">${icon('trash')}</button>`}</div></div>
+      ${items.length ? `<div class="chips"><button class="chip on" data-f="" type="button">All ${items.length}</button><button class="chip" data-f="unseen" type="button">Not watched</button><button class="chip" data-f="seen" type="button">Watched</button></div>` : ''}
+    </div>
+    <div id="litems"></div>`;
+  const paint = () => {
+    const shown = items.filter((i) => !filter || (filter === 'seen' ? i.watches : !i.watches));
+    $('#litems', view).innerHTML = items.length ? `<div class="grid-posters">${shown.map((i) => `
+      <div class="card-title"><a href="${esc(titleHref(i.title))}" style="display:grid;gap:8px;text-decoration:none;position:relative">${poster(i.title)}
+        <span class="corner">${i.watches ? `<span class="badge ok">✓${i.watches > 1 ? ` ×${i.watches}` : ''}</span>` : ''}${i.best_rating ? `<span class="rating">${i.best_rating}</span>` : ''}</span>
+        <div><div class="name">${esc(i.title.name)}</div><div class="meta">${esc([i.title.year, typeLabel(i.title.media_type)].filter(Boolean).join(' · '))}</div></div></a>
+        <div class="card-actions"><button class="btn small primary" data-log="${esc(i.title.id)}" type="button">${icon('check')} Log</button><button class="btn small icon" data-rm="${esc(i.title.id)}" type="button" aria-label="Remove ${esc(i.title.name)}">${icon('close')}</button></div></div>`).join('')}</div>`
+      : `<div class="empty">This list is empty.<button class="btn primary" data-addtitles type="button">${icon('plus')} Add titles</button></div>`;
+  };
+  paint();
+  view.addEventListener('click', async (e) => {
+    const f = e.target.closest('[data-f]');
+    if (f) { filter = f.dataset.f; $$('[data-f]', view).forEach((x) => x.classList.toggle('on', x === f)); paint(); }
+    if (e.target.closest('[data-addtitles]')) openSearch({ mode: 'list', listId: list.id, listName: list.name });
+    const lg = e.target.closest('[data-log]');
+    if (lg) { const it = items.find((i) => i.title.id === lg.dataset.log); openLog({ ref: it.title.source !== 'manual' ? it.title.ref : null, title_id: it.title.id, title: it.title }); }
+    const rm = e.target.closest('[data-rm]');
+    if (rm) { try { await api.removeFromList(list.id, rm.dataset.rm); toast('Removed'); changed(); } catch (err) { toast(err.message, { bad: true }); } }
+    if (e.target.closest('[data-dellist]')) {
+      if (!(await confirmSheet(`Delete “${list.name}”? The titles stay in your history.`))) return;
+      await api.delList(list.id); location.hash = '#/lists';
+    }
+    if (e.target.closest('[data-rename]')) {
+      const h = $('#lname', view);
+      h.outerHTML = `<form id="rn" class="row" style="flex:1;flex-wrap:nowrap"><input type="text" name="name" value="${esc(list.name)}" maxlength="120" aria-label="List name"><button class="btn primary" type="submit">Save</button></form>`;
+      $('#rn input', view).focus();
+      $('#rn', view).addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        try { await api.renameList(list.id, new FormData(ev.target).get('name')); changed(); } catch (err) { toast(err.message, { bad: true }); }
+      });
+    }
+  });
+}
+
+// ---------------------------------------------------------------- recap
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export async function recapView(view, ctx) {
+  const now = new Date();
+  const st = ctx.recapState || (ctx.recapState = { period: 'month', year: now.getFullYear(), month: now.getMonth() + 1 });
+  view.innerHTML = '<div class="page-head"><h1>Recap</h1></div><div class="loading">Crunching your nights in…</div>';
+  const r = await api.recap(st);
+  const t = r.totals, prev = r.previous;
+  const prevName = prev ? (st.period === 'month' ? MONTHS[(st.month + 10) % 12] : String(st.year - 1)) : '';
+  const delta = (k, fmt = (x) => x) => {
+    if (!prev) return '';
+    const dd = prev.delta[k];
+    if (!dd.diff) return `<span class="d">same as ${esc(prevName)}</span>`;
+    const up = dd.diff > 0;
+    return `<span class="d ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(fmt(Math.abs(dd.diff)))}${dd.pct != null ? ` (${up ? '+' : '−'}${Math.abs(dd.pct)}%)` : ''} vs ${esc(prevName)}</span>`;
+  };
+  const tile = (k, label, v, key, fmt) => `<div class="tile"><span class="k">${label}</span><span class="v">${v}</span>${key ? delta(key, fmt) : ''}</div>`;
+  const maxG = Math.max(1, ...r.topGenres.map((g) => g.count));
+  const bd = r.breakdown || [];
+  const maxB = Math.max(1, ...bd.map((b) => b.minutes));
+  let calendar = '';
+  if (r.calendar) {
+    const first = new Date(r.calendar[0].date + 'T12:00:00').getDay();
+    const offset = (first + 6) % 7;
+    const maxM = Math.max(1, ...r.calendar.map((c) => c.minutes));
+    const lvl = (c) => (!c.count ? 0 : Math.max(1, Math.ceil((c.minutes / maxM) * 4)));
+    calendar = `<section class="section"><div class="spread"><h2>Every day</h2><span class="tiny">${t.activeDays} active day${t.activeDays === 1 ? '' : 's'}${r.streak.days > 1 ? ` · best run ${esc(fmtDate(r.streak.start, { day: 'numeric', month: 'short' }))}–${esc(fmtDate(r.streak.end, { day: 'numeric', month: 'short' }))}` : ''}</span></div>
+      <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="dow">${x}</span>`).join('')}${'<span class="day blank"></span>'.repeat(offset)}${r.calendar.map((c) => `<span class="day" data-l="${lvl(c)}" title="${esc(fmtDate(c.date))}: ${c.count} watch${c.count === 1 ? '' : 'es'}, ${esc(fmtMins(c.minutes))}">${+c.date.slice(8)}</span>`).join('')}</div></section>`;
+  }
+  const rankTitles = (list, right) => list.length ? `<div class="rank">${list.map((x, i) => `<a class="rank-row" href="${esc(titleHref({ ...x, ref: null, source: 'manual' }))}"><span class="pos">${i + 1}</span>${poster(x)}<div><div style="font-weight:700;line-height:1.25">${esc(x.name)}</div><div class="tiny">${esc([x.year, typeLabel(x.media_type)].filter(Boolean).join(' · '))}</div></div>${right(x)}</a>`).join('')}</div>` : '<p class="muted">Nothing yet.</p>';
+  view.innerHTML = `
+    <div class="page-head">
+      <div class="seg" id="pseg" style="justify-self:start"><button data-p="month" class="${st.period === 'month' ? 'on' : ''}" type="button">Month</button><button data-p="year" class="${st.period === 'year' ? 'on' : ''}" type="button">Year</button><button data-p="all" class="${st.period === 'all' ? 'on' : ''}" type="button">All time</button></div>
+      <div class="period">${st.period !== 'all' ? `<button class="btn icon" data-step="-1" type="button" aria-label="Previous">${icon('back')}</button>` : ''}<h1>${esc(r.range.label)}</h1>${st.period !== 'all' ? `<button class="btn icon" data-step="1" type="button" aria-label="Next">${icon('next')}</button>` : ''}</div>
+    </div>
+    ${!t.watches ? `<div class="empty">No watches logged ${st.period === 'all' ? 'yet' : 'in this period'}.${prev?.totals.watches ? ` ${esc(prevName)} had ${prev.totals.watches}.` : ''}</div>` : `
+    <div class="tiles">
+      <div class="tile hero-tile"><span class="k">Total watch time</span><span class="v">${esc(fmtMins(t.minutes))}</span>${delta('minutes', fmtMins)}</div>
+      ${tile('films', 'Films', t.movies, 'movies')}
+      ${tile('eps', 'Episodes', t.episodes, 'episodes')}
+      ${tile('rw', 'Rewatches', t.rewatches, 'rewatches')}
+      ${tile('days', 'Active days', t.activeDays, 'activeDays')}
+      ${tile('streak', 'Longest streak', `${t.longestStreak}<small> day${t.longestStreak === 1 ? '' : 's'}</small>`, 'longestStreak')}
+      ${tile('titles', 'Different titles', t.titles)}
+      ${tile('avg', 'Average rating', t.avgRating ?? '—')}
+    </div>
+    ${calendar}
+    ${bd.length > 1 ? `<section class="section"><div class="spread"><h2>${st.period === 'year' ? 'Month by month' : 'Year by year'}</h2><span class="tiny">hours watched</span></div>
+      <div class="cols" style="--n:${bd.length}">${bd.map((b) => `<div class="c" title="${esc(b.label)}: ${b.count} watches, ${esc(fmtMins(b.minutes))}"><span>${b.minutes ? Math.round(b.minutes / 60) : ''}</span><i class="${b.minutes ? '' : 'zero'}" style="height:${Math.max(2, (b.minutes / maxB) * 110)}px"></i><span>${esc(b.label)}</span></div>`).join('')}</div></section>` : ''}
+    <div class="two-col section">
+      <section><h2 style="margin-bottom:14px">Top genres</h2>${r.topGenres.length ? `<div class="bars">${r.topGenres.map((g) => `<div class="bar"><span>${esc(g.name)}</span><span class="track"><span class="fill" style="display:block;width:${(g.count / maxG) * 100}%"></span></span><span class="n">${g.count}</span></div>`).join('')}</div>` : '<p class="muted">No genre data.</p>'}</section>
+      <section><h2 style="margin-bottom:14px">Most-watched people</h2>${r.topPeople.length ? `<div class="rank">${r.topPeople.map((p, i) => `<a class="rank-row" href="${esc(personHref(p))}"><span class="pos">${i + 1}</span>${avatar(p)}<div><div style="font-weight:700;line-height:1.25">${esc(p.name)}</div><div class="tiny">${esc(p.roles.map((x) => ({ cast: 'actor', director: 'director', writer: 'writer', creator: 'creator' }[x])).join(', '))} · ${p.titles} title${p.titles === 1 ? '' : 's'}</div></div><span class="badge">${p.count}×</span></a>`).join('')}</div>` : '<p class="muted">Credits appear here once titles have cast or crew.</p>'}</section>
+    </div>
+    <div class="two-col section">
+      <section><h2 style="margin-bottom:14px">Highest rated</h2>${rankTitles(r.highestRated, (x) => `<span class="rating">${x.rating}</span>`)}</section>
+      <section><h2 style="margin-bottom:14px">Most watched</h2>${rankTitles(r.mostWatched, (x) => `<span class="badge">${x.count}× · ${esc(fmtMins(x.minutes))}</span>`)}</section>
+    </div>`}`;
+  view.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-p]');
+    if (p) { st.period = p.dataset.p; changed(); }
+    const s = e.target.closest('[data-step]');
+    if (s) {
+      const n = +s.dataset.step;
+      if (st.period === 'year') st.year += n;
+      else { st.month += n; if (st.month < 1) { st.month = 12; st.year--; } if (st.month > 12) { st.month = 1; st.year++; } }
+      changed();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- import / export / account
+const FLAG_TEXT = {
+  ambiguous_date: 'Date could be read two ways', missing_year: 'Year was missing', no_date: 'No date found', invalid_date: 'Date not valid',
+  future_date: 'Date is in the future', date_from_heading: 'Date taken from a heading', rating_scaled: 'Rating converted to /10',
+  rating_rounded: 'Rating rounded', ambiguous_title: 'Several possible titles', no_match: 'Not found in catalogue', year_mismatch: 'Year differs from catalogue',
+  duplicate: 'Already in your journal', no_title: 'No title found', catalog_error: 'Catalogue unavailable',
+};
+export async function dataView(view, ctx) {
+  view.innerHTML = `
+    <div class="page-head"><h1>Import, export &amp; account</h1></div>
+    <section class="stack">
+      <h2>Paste from Google Docs</h2>
+      <p class="muted" style="margin:0">Copy a table or lines of text from your Doc and paste them here. You’ll check every row before anything is saved.</p>
+      <textarea id="paste" rows="8" placeholder="Date	Title	Rating	Notes
+12/03/2024	Dune: Part Two	9	IMAX
+— or —
+March 2024
+• 14 Mar – Severance S01E02 – 8/10"></textarea>
+      <div class="row"><label class="f" style="flex-direction:row">Dates like 03/04 mean
+        <select id="order" style="width:auto"><option value="dmy">3 April (UK)</option><option value="mdy">March 4 (US)</option></select></label>
+        <button class="btn primary" id="preview" type="button">Preview import</button></div>
+      <div id="pv"></div>
+    </section>
+    <section class="section stack">
+      <h2>Backups</h2>
+      <p class="muted" style="margin:0">A Viewing Journal JSON backup holds every watch, rating, note, list and credit edit.</p>
+      <div class="row"><button class="btn" id="export" type="button">${icon('down')} Export backup</button>
+        <label class="btn" for="jfile">Import backup…</label><input type="file" id="jfile" accept="application/json,.json" class="sr"></div>
+      <div id="jpv"></div>
+    </section>
+    <section class="section stack">
+      <h2>Account</h2>
+      <p class="muted" style="margin:0">Signed in as <strong>${esc(ctx.user.email)}</strong>. Catalogue: ${esc(ctx.catalog?.primary === 'tmdb' ? 'TMDB' : 'TVmaze (TV) + Wikidata (films)')}.</p>
+      <div class="row"><button class="btn" id="logout" type="button">Sign out</button></div>
+    </section>
+    <p class="attrib">${ctx.catalog?.primary === 'tmdb' ? 'This product uses the TMDB API but is not endorsed or certified by TMDB. ' : ''}TV data from TVmaze (CC BY-SA). Film data from Wikidata (CC0).</p>`;
+
+  let rows = [];
+  const pv = $('#pv', view);
+  const rowHtml = (r, i) => {
+    const flags = r.flags.filter((f) => FLAG_TEXT[f]);
+    const isTV = (r.match?.media_type || r.media_hint) === 'tv';
+    return `<div class="imp-row ${flags.length ? 'flag' : ''} ${r.include ? '' : 'off'}" data-i="${i}">
+      <div class="spread"><label class="toggle" style="min-height:32px"><input type="checkbox" data-k="include" ${r.include ? 'checked' : ''}> Line ${r.line}</label>
+        <div class="row" style="gap:6px">${flags.map((f) => `<span class="badge warn">${esc(FLAG_TEXT[f])}</span>`).join('')}</div></div>
+      <div class="raw">${esc(r.raw)}</div>
+      <div class="imp-fields">
+        <label class="f">Title<select data-k="pick">${r.candidates.map((c, j) => `<option value="${j}" ${r.pick === j ? 'selected' : ''}>${esc(c.name)}${c.year ? ` (${c.year})` : ''} · ${typeLabel(c.media_type)}</option>`).join('')}
+          <option value="manual-movie" ${r.pick === 'manual-movie' ? 'selected' : ''}>“${esc(r.title || '?')}” as my own film</option><option value="manual-tv" ${r.pick === 'manual-tv' ? 'selected' : ''}>“${esc(r.title || '?')}” as my own TV show</option></select></label>
+        <label class="f">Date<input type="date" data-k="date" value="${esc(r.date || '')}"></label>
+        <label class="f">Time<input type="time" data-k="time" value="${esc(r.time || '')}"></label>
+        <label class="f">Season<input type="number" data-k="season" value="${esc(r.season ?? '')}" ${isTV ? '' : 'disabled'} min="0"></label>
+        <label class="f">Ep<input type="number" data-k="episode" value="${esc(r.episode ?? '')}" ${isTV ? '' : 'disabled'} min="0"></label>
+        <label class="f">Rating<input type="number" data-k="rating" value="${esc(r.rating ?? '')}" min="1" max="10"></label>
+      </div>
+      ${r.alt_date ? `<div class="row tiny">Or did you mean <button class="btn small" data-alt type="button">${esc(fmtDate(r.alt_date))}</button>?</div>` : ''}
+      ${r.notes || r.is_rewatch ? `<div class="tiny">${r.is_rewatch ? '<span class="badge rw">Rewatch</span> ' : ''}${esc(r.notes || '')}</div>` : ''}
+    </div>`;
+  };
+  const paintRows = () => {
+    const n = rows.filter((r) => r.include).length;
+    const flagged = rows.filter((r) => r.flags.some((f) => FLAG_TEXT[f])).length;
+    pv.innerHTML = rows.length ? `
+      <div class="spread" style="margin:14px 0"><span class="muted">${rows.length} rows found · ${flagged} need a look</span><button class="btn primary" id="commit" type="button">Save ${n} watch${n === 1 ? '' : 'es'}</button></div>
+      <div class="imp">${rows.map(rowHtml).join('')}</div>
+      <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn primary" id="commit2" type="button">Save ${n} watch${n === 1 ? '' : 'es'}</button></div>` : '<p class="muted">No rows found in that text.</p>';
+  };
+
+  $('#preview', view).addEventListener('click', async (e) => {
+    const text = $('#paste', view).value;
+    if (!text.trim()) { toast('Paste something first', { bad: true }); return; }
+    e.target.disabled = true; pv.innerHTML = '<div class="loading">Reading your rows and matching titles…</div>';
+    try {
+      const r = await api.importTextPreview(text, $('#order', view).value);
+      rows = r.rows.map((x) => ({
+        ...x,
+        candidates: x.candidates || [],
+        pick: x.match ? Math.max(0, (x.candidates || []).findIndex((c) => c.ref === x.match.ref)) : x.media_hint === 'tv' ? 'manual-tv' : 'manual-movie',
+        include: !!x.title && !!x.date && !x.flags.includes('duplicate'),
+      }));
+      paintRows();
+    } catch (err) { pv.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+    e.target.disabled = false;
+  });
+  pv.addEventListener('change', (e) => {
+    const box = e.target.closest('[data-i]');
+    if (!box) return;
+    const r = rows[+box.dataset.i], k = e.target.dataset.k;
+    if (k === 'include') r.include = e.target.checked;
+    else if (k === 'pick') r.pick = /^\d+$/.test(e.target.value) ? +e.target.value : e.target.value;
+    else if (k === 'date') { r.date = e.target.value || null; r.alt_date = null; r.flags = r.flags.filter((f) => !/date/.test(f)); }
+    else if (k === 'time') r.time = e.target.value || null;
+    else r[k] = e.target.value === '' ? null : +e.target.value;
+    if (k === 'include' || k === 'pick' || k === 'date') { const y = scrollY; paintRows(); scrollTo(0, y); }
+  });
+  pv.addEventListener('click', async (e) => {
+    const alt = e.target.closest('[data-alt]');
+    if (alt) { const r = rows[+alt.closest('[data-i]').dataset.i]; [r.date, r.alt_date] = [r.alt_date, null]; r.flags = r.flags.filter((f) => f !== 'ambiguous_date'); const y = scrollY; paintRows(); scrollTo(0, y); }
+    if (e.target.id === 'commit' || e.target.id === 'commit2') {
+      const chosen = rows.filter((r) => r.include);
+      const bad = chosen.find((r) => !r.date);
+      if (bad) { toast(`Line ${bad.line} needs a date (or untick it)`, { bad: true }); return; }
+      const payload = chosen.map((r) => {
+        const c = typeof r.pick === 'number' ? r.candidates[r.pick] : null;
+        const mt = c ? c.media_type : r.pick === 'manual-tv' ? 'tv' : 'movie';
+        return {
+          ...(c ? { ref: c.ref, snapshot: { name: c.name, year: c.year, media_type: c.media_type, poster: c.poster } } : { manual: { name: r.title || 'Untitled', media_type: mt, year: r.year } }),
+          watched_on: r.date, watched_time: r.time, rating: r.rating, runtime: r.runtime, notes: r.notes,
+          season: mt === 'tv' ? r.season : null, episode: mt === 'tv' ? r.episode : null, ...(r.is_rewatch ? { is_rewatch: true } : {}),
+        };
+      });
+      e.target.disabled = true; e.target.textContent = 'Saving…';
+      try {
+        const res = await api.importTextCommit(payload);
+        toast(`Imported ${res.created} watches`);
+        rows = []; $('#paste', view).value = ''; pv.innerHTML = `<div class="empty">Imported ${res.created} watches across ${res.titles} titles. <a class="btn" href="#/history">See history</a></div>`;
+      } catch (err) { toast(err.message, { bad: true }); e.target.disabled = false; e.target.textContent = 'Try again'; }
+    }
+  });
+
+  $('#export', view).addEventListener('click', async () => {
+    try {
+      const data = await api.exportData();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: `viewing-journal-${new Date().toISOString().slice(0, 10)}.json` });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+      toast(`Exported ${data.watches.length} watches`);
+    } catch (err) { toast(err.message, { bad: true }); }
+  });
+  $('#jfile', view).addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const box = $('#jpv', view);
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { box.innerHTML = '<div class="err">That file isn’t valid JSON.</div>'; return; }
+    try {
+      const p = await api.importJsonPreview(data);
+      box.innerHTML = `<div class="tile" style="gap:10px"><strong>${esc(file.name)}</strong>
+        <span>${p.watches} new watch${p.watches === 1 ? '' : 'es'} · ${p.newTitles} new title${p.newTitles === 1 ? '' : 's'} · ${p.listItems} list entr${p.listItems === 1 ? 'y' : 'ies'}${p.duplicates ? ` · ${p.duplicates} already here (skipped)` : ''}</span>
+        ${p.problems.length ? `<span class="badge warn" style="justify-self:start">${p.problems.length} problem${p.problems.length === 1 ? '' : 's'}: ${esc(p.problems.slice(0, 3).join('; '))}</span>` : ''}
+        <div class="row"><button class="btn primary" id="jcommit" type="button" ${p.watches || p.listItems ? '' : 'disabled'}>Import</button><button class="btn ghost" id="jcancel" type="button">Cancel</button></div></div>`;
+      $('#jcancel', box).onclick = () => { box.innerHTML = ''; };
+      $('#jcommit', box).onclick = async (ev) => {
+        ev.target.disabled = true;
+        try { const r = await api.importJsonCommit(data); box.innerHTML = `<div class="empty">Restored ${r.watches} watches. <a class="btn" href="#/history">See history</a></div>`; }
+        catch (err) { toast(err.message, { bad: true }); ev.target.disabled = false; }
+      };
+    } catch (err) { box.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  });
+  $('#logout', view).addEventListener('click', async () => { await api.logout(); location.replace('/'); });
+}
+
+// ---------------------------------------------------------------- auth
+export async function authView(root, onDone) {
+  let mode = 'login', open = false;
+  try { const so = await api.signupOpen(); open = so.open; if (so.open && !so.restricted) mode = 'signup'; } catch { /* offline */ }
+  const paint = (err = '') => {
+    root.innerHTML = `<div class="auth-card">
+      <div class="mark" aria-hidden="true"></div>
+      <div class="stack" style="gap:8px"><h1>Viewing Journal</h1><p class="muted" style="margin:0">${mode === 'signup' ? 'Create the account that will hold your journal. It starts empty and syncs across your phone and desktop.' : 'Sign in to your private journal.'}</p></div>
+      <form class="form" id="af">
+        <label class="f">Email<input type="email" name="email" autocomplete="email" required autofocus></label>
+        <label class="f">Password<input type="password" name="password" autocomplete="${mode === 'signup' ? 'new-password' : 'current-password'}" minlength="${mode === 'signup' ? 10 : 1}" required></label>
+        ${mode === 'signup' ? '<p class="tiny" style="margin:0">At least 10 characters.</p>' : ''}
+        ${err ? `<div class="err">${esc(err)}</div>` : ''}
+        <button class="btn primary" type="submit" style="justify-content:center">${mode === 'signup' ? 'Create account' : 'Sign in'}</button>
+      </form>
+      ${open ? `<button class="btn ghost" id="swap" type="button">${mode === 'signup' ? 'I already have an account' : 'Create an account'}</button>` : ''}
+    </div>`;
+    $('#af', root).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      try { await (mode === 'signup' ? api.signup : api.login)({ email: f.get('email'), password: f.get('password') }); onDone(); }
+      catch (err2) { paint(err2.message); }
+    });
+    $('#swap', root)?.addEventListener('click', () => { mode = mode === 'signup' ? 'login' : 'signup'; paint(); });
+  };
+  paint();
+}

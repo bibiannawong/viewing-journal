@@ -1,0 +1,23 @@
+{
+  "name": "viewing-journal",
+  "version": "1.0.0",
+  "description": "Private viewing journal: log films and TV, discover through cast and crew, see recaps.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "DATABASE_URL=${DATABASE_URL:-pglite} node --watch server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true
+}

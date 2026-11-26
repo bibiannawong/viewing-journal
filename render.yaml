@@ -1,0 +1,24 @@
+# One-click deploy on Render (Dashboard → New → Blueprint → pick this repo).
+# Creates a web service and a PostgreSQL database and wires DATABASE_URL.
+services:
+  - type: web
+    name: viewing-journal
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: viewing-journal-db
+          property: connectionString
+      - key: TMDB_API_KEY
+        sync: false        # paste your TMDB key in the dashboard (optional)
+      - key: ALLOWED_EMAILS
+        sync: false        # optional, e.g. you@example.com
+databases:
+  - name: viewing-journal-db
+    plan: free
