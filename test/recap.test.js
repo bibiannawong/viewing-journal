@@ -83,14 +83,14 @@ test('people split into actors, actresses, directors and writers; TV counts per 
     { key: 'p3', name: 'Christopher Storer', role: 'creator' }, { key: 'p9', name: 'Episode Director', role: 'director' }, { key: 'p8', name: 'Staff Writer', role: 'writer' }] };
   const film = { id: 'f', name: 'Bottoms', media_type: 'movie', genres: ['Comedy'], credits: [
     { key: 'p2', name: 'Ayo Edebiri', role: 'cast', order: 1, gender: 'female' },
-    { key: 'p4', name: 'Emma Seligman', role: 'director' }, { key: 'p4', name: 'Emma Seligman', role: 'writer' }] };
+    { key: 'p4', name: 'Emma Seligman', role: 'director' }, { key: 'p4', name: 'Emma Seligman', role: 'writer' }, { key: 'p1', name: 'Jeremy Allen White', role: 'director' }] };
   const rows = [];
   for (let s = 1; s <= 2; s++) for (let e = 1; e <= 10; e++) rows.push({ title: show, season: s, episode: e, watched_on: '2026-03-0' + ((e % 9) + 1), runtime: 30 });
   rows.push({ title: film, watched_on: '2026-03-05', runtime: 90 }, { title: film, watched_on: '2026-03-06', runtime: 90, is_rewatch: true });
   const r = computeRecap(rows, { period: 'all' });
   assert.deepEqual(r.people.actresses.map((p) => [p.name, p.count, p.seasons, p.films]), [['Ayo Edebiri', 3, 2, 1]], '2 seasons + 1 film (rewatch counts once)');
-  assert.deepEqual(r.people.actors.map((p) => [p.name, p.count]), [['Jeremy Allen White', 2]]);
-  assert.deepEqual(r.people.directors.map((p) => p.name), ['Emma Seligman'], 'TV episode directors are left out');
+  assert.deepEqual(r.people.actors.map((p) => [p.name, p.count]), [['Jeremy Allen White', 2]], 'acting only: two seasons');
+  assert.deepEqual(r.people.directors.map((p) => [p.name, p.count]).sort(), [['Emma Seligman', 1], ['Jeremy Allen White', 1]], 'directing counts only the film he directed; TV episode directors are left out');
   assert.deepEqual(r.people.writers.map((p) => p.name).sort(), ['Christopher Storer', 'Emma Seligman'], 'creators count as writers');
   assert.equal(r.topGenres[0].count, 3, 'Comedy: two seasons and one film');
 });

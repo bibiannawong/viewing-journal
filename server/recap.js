@@ -101,12 +101,17 @@ export function computeRecap(all, opts) {
     if (w.title.media_type === 'tv') t.seasons.add(w.season ?? 0);
     if (w.rating) t.ratings.push(w.rating);
     for (const [id, p] of featuredPeople(w.title.credits, w.title.media_type)) {
-      const e = tally(people, id, () => ({ key: p.key, name: p.name, photo: p.photo, gender: null, roles: new Set(), units: new Set(), films: new Set(), seasons: new Set(), minutes: 0, titles: new Set() }));
+      const e = tally(people, id, () => ({ key: p.key, name: p.name, photo: p.photo, gender: null, roles: new Set(), units: new Set(), minutes: 0, titles: new Set(), cats: {} }));
       e.units.add(unit); e.minutes += w.runtime || 0; e.titles.add(w.title.id);
-      (w.title.media_type === 'tv' ? e.seasons : e.films).add(unit);
       p.roles.forEach((r) => e.roles.add(r));
       if (!e.photo && p.photo) e.photo = p.photo;
       if (!e.gender && p.gender) e.gender = p.gender;
+      // Count this title only under the jobs the person did on it.
+      for (const cat of categoryOf({ roles: p.roles, gender: p.gender || e.gender })) {
+        const c = e.cats[cat] || (e.cats[cat] = { films: new Set(), seasons: new Set(), minutes: 0 });
+        (w.title.media_type === 'tv' ? c.seasons : c.films).add(unit);
+        c.minutes += w.runtime || 0;
+      }
     }
   }
   const titleList = [...titles.values()].map(({ ratings, seasons, ...t }) => ({
@@ -114,10 +119,12 @@ export function computeRecap(all, opts) {
     rating: ratings.length ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10 : null,
   }));
   const personList = [...people.values()].map((p) => ({
-    key: p.key, name: p.name, photo: p.photo, gender: p.gender, roles: [...p.roles], categories: categoryOf(p),
-    count: p.units.size, films: p.films.size, seasons: p.seasons.size, titles: p.titles.size, minutes: p.minutes,
+    key: p.key, name: p.name, photo: p.photo, gender: p.gender, roles: [...p.roles],
+    count: p.units.size, titles: p.titles.size, minutes: p.minutes, cats: p.cats,
   })).sort((a, b) => b.count - a.count || b.minutes - a.minutes);
-  const top = (cat) => personList.filter((p) => p.categories.includes(cat)).slice(0, 10);
+  const top = (cat) => personList.filter((p) => p.cats[cat])
+    .map(({ cats, ...p }) => ({ ...p, count: cats[cat].films.size + cats[cat].seasons.size, films: cats[cat].films.size, seasons: cats[cat].seasons.size, minutes: cats[cat].minutes }))
+    .sort((a, b) => b.count - a.count || b.minutes - a.minutes).slice(0, 10);
 
   // When you watch: day of week (all watches) and hour of day (watches with a time).
   const byWeekday = WEEKDAYS.map((name) => ({ name, count: 0, minutes: 0 }));
@@ -141,7 +148,7 @@ export function computeRecap(all, opts) {
       .sort((a, b) => b.count - a.count || b.minutes - a.minutes).slice(0, 8),
     highestRated: titleList.filter((t) => t.rating).sort((a, b) => b.rating - a.rating || b.count - a.count).slice(0, 8),
     mostWatched: [...titleList].sort((a, b) => b.minutes - a.minutes || b.count - a.count).slice(0, 8),
-    topPeople: personList.slice(0, 10),
+    topPeople: personList.slice(0, 10).map(({ cats, ...p }) => p),
     people: { actors: top('actors'), actresses: top('actresses'), directors: top('directors'), writers: top('writers') },
     when: {
       byWeekday, byHour, timed, total: ws.length,
