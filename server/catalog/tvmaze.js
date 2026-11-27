@@ -59,7 +59,7 @@ export function tvmazeProvider(opts = {}) {
         season: Number(n),
         episodes: eps.filter((e) => e.season === Number(n)).map((e) => ({
           season: e.season, episode: e.number, name: e.name, airdate: e.airdate,
-          runtime: e.runtime || null, still: small(e.image),
+          runtime: e.runtime || null, still: small(e.image), overview: stripHtml(e.summary),
         })),
       };
     },
@@ -72,7 +72,7 @@ export function tvmazeProvider(opts = {}) {
       return {
         network: s.network?.name || s.webChannel?.name || null,
         earlierAired: eps.filter((e) => e.season < fromSeason && e.airdate).length,
-        episodes: eps.filter((e) => e.season >= fromSeason).map((e) => ({ season: e.season, episode: e.number, name: e.name, airdate: e.airdate || null, airstamp: e.airstamp || null, runtime: e.runtime || null })),
+        episodes: eps.filter((e) => e.season >= fromSeason).map((e) => ({ season: e.season, episode: e.number, name: e.name, airdate: e.airdate || null, airstamp: e.airstamp || null, runtime: e.runtime || null, overview: stripHtml(e.summary) })),
       };
     },
 

@@ -78,7 +78,7 @@ export function tmdbProvider(credential, opts = {}) {
         season: Number(n),
         episodes: (d.episodes || []).map((e) => ({
           season: e.season_number, episode: e.episode_number, name: e.name,
-          airdate: e.air_date, runtime: e.runtime || null, still: img(e.still_path, 'w300'),
+          airdate: e.air_date, runtime: e.runtime || null, still: img(e.still_path, 'w300'), overview: e.overview || '',
         })),
       };
     },

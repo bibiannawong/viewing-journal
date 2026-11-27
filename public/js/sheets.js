@@ -136,7 +136,8 @@ export async function openLog(opts) {
         <label class="f">Episode<input type="number" id="episode" min="0" max="5000" inputmode="numeric" value="${esc(st.episode ?? '')}"></label></div>`;
     }
     return `<div class="two"><label class="f">Season<select id="season">${seasons.map((x) => `<option value="${x.number}" ${x.number === st.season ? 'selected' : ''}>${esc(x.name || `Season ${x.number}`)}</option>`).join('')}<option value="" ${st.season == null ? 'selected' : ''}>Whole show</option></select></label>
-      <label class="f">Episode<select id="episode"><option value="">Loading…</option></select></label></div>`;
+      <label class="f">Episode<select id="episode"><option value="">Loading…</option></select></label></div>
+      <p class="ep-ov open" id="epov" hidden></p>`;
   };
 
   s.set(`
@@ -187,6 +188,8 @@ export async function openLog(opts) {
   function syncEpisode() {
     const ep = episodes.find((e) => e.episode === st.episode);
     st.episode_name = ep?.name || (editing ? st.episode_name : null);
+    const ov = $('#epov', el);
+    if (ov) { ov.textContent = ep?.overview || ''; ov.hidden = !ep?.overview; }
     if (ep?.runtime && !st.runtimeTouched) { st.runtime = ep.runtime; $('#runtime', el).value = ep.runtime; }
     if (!st.rewatchTouched) { st.rewatch = autoRewatch(); $('#rewatch', el).checked = st.rewatch; }
   }

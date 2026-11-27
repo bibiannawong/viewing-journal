@@ -29,7 +29,7 @@ test('TMDB: search, movie credits split by role and gender, TV seasons, filmogra
     [/\/movie\/693134/, { id: 693134, title: 'Dune: Part Two', release_date: '2024-02-27', runtime: 167, poster_path: '/p.jpg', backdrop_path: '/b.jpg', genres: [{ name: 'Science Fiction' }],
       credits: { cast: [{ id: 1190668, name: 'Timothée Chalamet', character: 'Paul', gender: 2, order: 0, profile_path: '/tc.jpg' }, { id: 505710, name: 'Zendaya', character: 'Chani', gender: 1, order: 1, profile_path: null }],
         crew: [{ id: 137427, name: 'Denis Villeneuve', job: 'Director', department: 'Directing' }, { id: 137427, name: 'Denis Villeneuve', job: 'Screenplay', department: 'Writing' }, { id: 5, name: 'Grip', job: 'Grip', department: 'Crew' }] } }],
-    [/\/tv\/95396\/season\/1/, { episodes: [{ season_number: 1, episode_number: 1, name: 'Good News About Hell', air_date: '2022-02-18', runtime: 57, still_path: '/s.jpg' }] }],
+    [/\/tv\/95396\/season\/1/, { episodes: [{ season_number: 1, episode_number: 1, name: 'Good News About Hell', air_date: '2022-02-18', runtime: 57, still_path: '/s.jpg', overview: 'Mark is promoted.' }] }],
     [/\/tv\/95396/, { id: 95396, name: 'Severance', first_air_date: '2022-02-17', episode_run_time: [], last_episode_to_air: { runtime: 50 }, genres: [{ name: 'Drama' }],
       created_by: [{ id: 77777, name: 'Dan Erickson', profile_path: null }],
       seasons: [{ season_number: 0, episode_count: 0 }, { season_number: 1, name: 'Season 1', episode_count: 9 }], networks: [{ name: 'Apple TV+' }],
@@ -58,6 +58,7 @@ test('TMDB: search, movie credits split by role and gender, TV seasons, filmogra
   assert.equal(tv.credits[0].character, 'Mark S.');
   const season = await t.season(95396, 1);
   assert.equal(season.episodes[0].name, 'Good News About Hell');
+  assert.equal(season.episodes[0].overview, 'Mark is promoted.');
 
   const all = await t.episodes(95396);
   assert.deepEqual(all.episodes.map((e) => [e.season, e.episode, e.airdate]), [[1, 1, '2022-02-18']]);
@@ -75,7 +76,7 @@ test('TVmaze: show search, cast/crew, episodes and person credits', async () => 
   const { fetchImpl } = stub([
     [/\/search\/shows/, [{ score: 0.9, show }]],
     [/\/search\/people/, [{ score: 0.5, person: { id: 1, name: 'Adam Scott', image: null } }]],
-    [/\/shows\/44933\/episodes/, [{ season: 1, number: 1, name: 'Good News About Hell', airdate: '2022-02-18', runtime: 57, image: null }, { season: 2, number: 1, name: 'Hello, Ms. Cobel', runtime: 54 }]],
+    [/\/shows\/44933\/episodes/, [{ season: 1, number: 1, name: 'Good News About Hell', airdate: '2022-02-18', runtime: 57, image: null }, { season: 2, number: 1, name: 'Hello, Ms. Cobel', runtime: 54, summary: '<p>Mark returns.</p>' }]],
     [/\/shows\/44933/, { ...show, _embedded: {
       cast: [{ person: { id: 1, name: 'Adam Scott', gender: 'Male', image: { medium: 'https://static.tvmaze.com/as.jpg' } }, character: { name: 'Mark Scout' } }],
       crew: [{ type: 'Creator', person: { id: 9, name: 'Dan Erickson', gender: 'Male', image: null } }, { type: 'Executive Producer', person: { id: 10, name: 'Ben Stiller' } }],
@@ -92,7 +93,7 @@ test('TVmaze: show search, cast/crew, episodes and person credits', async () => 
   assert.deepEqual(d.credits.map((c) => [c.name, c.role]), [['Adam Scott', 'cast'], ['Dan Erickson', 'creator']]);
   assert.equal(d.seasons[0].name, 'Season 1');
   const se = await tv.season(44933, 2);
-  assert.deepEqual(se.episodes.map((e) => e.name), ['Hello, Ms. Cobel']);
+  assert.deepEqual(se.episodes.map((e) => [e.name, e.overview]), [['Hello, Ms. Cobel', 'Mark returns.']]);
   const all = await tv.episodes(44933);
   assert.deepEqual(all.episodes.map((e) => [e.season, e.episode]), [[1, 1], [2, 1]]);
   const p = await tv.person(1);

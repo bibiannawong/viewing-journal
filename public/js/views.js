@@ -138,7 +138,7 @@ export async function homeView(view, ctx) {
       $('#schedmore', sc).hidden = true;
       $('.sched', sc).innerHTML = groups.map((g) => `<div class="sched-day"><h3>${esc(dayLabel(g.k, todayIso))}</h3>${g.list.map((e) => `
         <a class="sched-row" href="${esc(titleHref(e.title))}">${poster(e.title)}<div><div class="t">${esc(e.title.name)}</div><div class="e">${esc(epCode(e))}${e.name ? ` ${esc(e.name)}` : ''}</div>
-        <div class="tiny">${esc([airTime(e), e.network].filter(Boolean).join(' on ') || 'Air time not listed')}${e.watched ? ' · logged' : ''}</div></div></a>`).join('')}</div>`).join('');
+        <div class="tiny">${esc([airTime(e), e.network].filter(Boolean).join(' on ') || 'Air time not listed')}${e.watched ? ' · logged' : ''}</div>${e.overview ? `<p class="ep-ov">${esc(e.overview)}</p>` : ''}</div></a>`).join('')}</div>`).join('');
       $('#schedrange', sc).textContent = `${items.length} episode${items.length === 1 ? '' : 's'} up to ${fmtDate(last, { day: 'numeric', month: 'short' })}`;
       const strip = $('.sched', sc);
       const step = (dir) => strip.scrollBy({ left: dir * (strip.firstElementChild?.offsetWidth || 300) * 0.98, behavior: 'smooth' });
@@ -283,7 +283,7 @@ export async function titleView(view, ctx, { ref, savedId }) {
       const { episodes } = await api.season(tRef, n);
       box.innerHTML = episodes.map((e) => {
         const seen = seenEps.has(`${n}:${e.episode}`);
-        return `<div class="ep ${seen ? 'seen' : ''}"><span class="no">${e.episode}</span><div><div style="font-weight:700;line-height:1.25">${esc(e.name || `Episode ${e.episode}`)}</div><div class="tiny">${esc([e.airdate ? fmtDate(e.airdate) : '', e.runtime ? fmtMins(e.runtime) : ''].filter(Boolean).join(' · '))}${seen ? ' · watched' : ''}</div></div>
+        return `<div class="ep ${seen ? 'seen' : ''}"><span class="no">${e.episode}</span><div><div style="font-weight:700;line-height:1.25">${esc(e.name || `Episode ${e.episode}`)}</div><div class="tiny">${esc([e.airdate ? fmtDate(e.airdate) : '', e.runtime ? fmtMins(e.runtime) : ''].filter(Boolean).join(' · '))}${seen ? ' · watched' : ''}</div>${e.overview ? `<p class="ep-ov" data-ov>${esc(e.overview)}</p>` : ''}</div>
           <button class="btn small ${seen ? '' : 'primary'}" data-ep="${e.episode}" data-s="${n}" type="button">${seen ? 'Again' : 'Log'}</button></div>`;
       }).join('') || '<p class="muted">No episode list available.</p>';
     } catch (err) { box.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
@@ -306,6 +306,8 @@ export async function titleView(view, ctx, { ref, savedId }) {
     if (ar) openCreditsEditor({ ...target, credits, focusRole: ar.dataset.addrole });
     const sb = e.target.closest('[data-season]');
     if (sb) { $$('#seasons .chip', view).forEach((c) => c.classList.toggle('on', c === sb)); showSeason(+sb.dataset.season); }
+    const ov = e.target.closest('[data-ov]');
+    if (ov) { ov.classList.toggle('open'); return; }
     const ep = e.target.closest('[data-ep]');
     if (ep) openLog({ ...target, preset: { season: +ep.dataset.s, episode: +ep.dataset.ep } });
   });

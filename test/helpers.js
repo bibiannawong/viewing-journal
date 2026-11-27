@@ -51,7 +51,7 @@ export function fakeProvider() {
     },
     async title(mt, id) { calls.title++; return details(`tmdb:${mt}:${id}`); },
     async season(id, n) {
-      return { season: +n, episodes: Array.from({ length: 9 }, (_, i) => ({ season: +n, episode: i + 1, name: `Episode ${i + 1}`, runtime: 50 + i, airdate: '2022-02-18' })) };
+      return { season: +n, episodes: Array.from({ length: 9 }, (_, i) => ({ season: +n, episode: i + 1, name: `Episode ${i + 1}`, runtime: 50 + i, airdate: '2022-02-18', overview: `What happens in episode ${i + 1}.` })) };
     },
     async episodes(id) {
       if (String(id) !== '95396') return { network: null, episodes: [] };
