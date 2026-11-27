@@ -241,7 +241,7 @@ export function createApp({ db, catalog, config = {} }) {
   async function exportData(userId) {
     const [t, w, l, i] = await Promise.all([
       db.query('select * from titles where user_id = $1 order by created_at', [userId]),
-      db.query(`select ${WATCH_COLS} from watches w where w.user_id = $1 order by watched_on, created_at`, [userId]),
+      db.query(`select ${WATCH_COLS}, w.time_estimated from watches w where w.user_id = $1 order by watched_on, created_at`, [userId]),
       db.query('select * from lists where user_id = $1 order by created_at', [userId]),
       db.query('select list_id, title_id, added_at from list_items where user_id = $1 order by added_at', [userId]),
     ]);
@@ -293,7 +293,8 @@ export function createApp({ db, catalog, config = {} }) {
         added++;
         if (!dryRun) {
           const f = watchFields({ ...w, is_rewatch: !!w.is_rewatch });
-          await createWatch(userId, { id: tid, runtime: null }, { ...f, runtime: f.runtime ?? null }, q);
+          const id = await createWatch(userId, { id: tid, runtime: null }, { ...f, runtime: f.runtime ?? null }, q);
+          if (w.time_estimated) await q.query('update watches set time_estimated = true where id = $1 and user_id = $2', [id, userId]);
         }
       }
       let listItems = 0;

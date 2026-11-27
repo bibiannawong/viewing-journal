@@ -151,3 +151,22 @@ test('recap endpoint uses stored runtimes', async () => {
   assert.equal(r.data.totals.longestStreak, 4);
   assert.deepEqual(r.data.years, [2024]);
 });
+
+test('backups keep estimated-time marks when restored', async () => {
+  const a = client(srv.base); await a.post('/api/auth/login', { email: 'me@example.com', password: 'correct horse battery' });
+  await a.post('/api/watches', { ref: 'tmdb:movie:329865', watched_on: '2022-02-02', watched_time: '09:00' });
+  await a.post('/api/watches/estimated-times', { importedOn: new Date().toISOString().slice(0, 10) });
+  const backup = (await a.get('/api/export')).data;
+  const marked = backup.watches.filter((w) => w.time_estimated).length;
+  assert.ok(marked >= 1);
+  await srv.db.query(`insert into users (email, password_hash) values ('third@example.com', 'x')`);
+  const third = client(srv.base);
+  // Sign the third account in directly with a session for the test.
+  const { createSession } = await import('../server/auth.js');
+  const uid = (await srv.db.query(`select id from users where email = 'third@example.com'`)).rows[0].id;
+  const token = await createSession(srv.db, uid);
+  const res = await fetch(srv.base + '/api/import/json/commit', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `vj_session=${token}` }, body: JSON.stringify({ data: backup }) });
+  assert.equal(res.status, 200);
+  const { rows } = await srv.db.query('select count(*)::int as n from watches where user_id = $1 and time_estimated', [uid]);
+  assert.equal(rows[0].n, marked);
+});
