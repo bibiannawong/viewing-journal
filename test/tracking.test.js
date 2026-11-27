@@ -67,3 +67,26 @@ test('tracking endpoint uses catalogue air dates and my logged episodes', async 
   assert.equal(home.data.glance[30].episodes, 3);
   assert.equal((await client(srv.base).get('/api/tracking')).status, 401);
 });
+
+test('hiding a show removes it from Up next and the schedule; showing it again brings it back', async () => {
+  const me = client(srv.base);
+  await me.post('/api/auth/login', { email: 'me@example.com', password: 'correct horse battery' });
+  const before = (await me.get('/api/tracking?today=2026-11-26')).data;
+  assert.equal(before.upNext.length, 1);
+  const id = before.upNext[0].title.id;
+  assert.equal((await me.patch(`/api/titles/${id}`, { hide_upnext: true })).data.title.hide_upnext, true);
+  const hidden = (await me.get('/api/tracking?today=2026-11-26')).data;
+  assert.deepEqual([hidden.upNext.length, hidden.schedule.length], [0, 0]);
+  await me.patch(`/api/titles/${id}`, { hide_upnext: false });
+  assert.equal((await me.get('/api/tracking?today=2026-11-26')).data.upNext.length, 1);
+});
+
+test('whole season can be logged in one go, skipping episodes already logged', async () => {
+  const me = client(srv.base);
+  await me.post('/api/auth/login', { email: 'me@example.com', password: 'correct horse battery' });
+  const rows = Array.from({ length: 9 }, (_, i) => ({ ref: 'tmdb:tv:95396', season: 1, episode: i + 1, watched_on: '2026-11-25' }));
+  const r = await me.post('/api/import/text/commit', { rows: rows.filter((x) => x.episode !== 9), skipDuplicates: true });
+  assert.equal(r.data.created, 8, 'S1E9 was already logged, so it was left out by the app');
+  const s1 = (await me.get('/api/watches?limit=100&type=tv')).data.items.filter((w) => w.season === 1);
+  assert.equal(new Set(s1.map((w) => w.episode)).size, 9);
+});

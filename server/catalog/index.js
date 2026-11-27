@@ -70,6 +70,13 @@ export function createCatalog({ tmdbKey, providers } = {}) {
       return memo(`ep|${ref}|${fromSeason}`, 3 * 3600e3, () => pick(source).episodes(id, { fromSeason, title: () => this.title(ref) }));
     },
 
+    async providers(ref) {
+      const { source, media_type, id } = parseRef(ref);
+      const prov = p[source];
+      if (!prov?.providers) return null;
+      return memo(`pr|${ref}`, 12 * 3600e3, () => prov.providers(media_type, id));
+    },
+
     async person(key) {
       const { source, id } = parsePersonKey(key);
       return memo(`p|${key}`, 6 * 3600e3, () => pick(source).person(id));

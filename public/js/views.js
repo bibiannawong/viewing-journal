@@ -1,11 +1,11 @@
 import { api } from './api.js';
-import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, epLabel, typeLabel, titleHref, personHref, debounce, toast } from './ui.js';
-import { openLog, openSearch, openListPicker, openCreditsEditor, toggleWatchlist } from './sheets.js';
+import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, epLabel, typeLabel, titleHref, personHref, debounce, toast, sheet, today as todayISO, origLine, downloadBackup } from './ui.js';
+import { openLog, openSearch, openListPicker, openCreditsEditor, toggleWatchlist, changed } from './sheets.js';
 
 export const stubRow = (w) => `
   <button class="stub" data-watch="${esc(w.id)}" type="button">
     ${poster(w.title)}
-    <div><div class="t">${esc(w.title.name)}</div>
+    <div><div class="t">${esc(w.title.name)}</div>${origLine(w.title)}
       <div class="sub">${[w.title.media_type === 'tv' && epLabel(w) ? esc(epLabel(w)) + (w.episode_name ? ` · ${esc(w.episode_name)}` : '') : esc([w.title.year, typeLabel(w.title.media_type)].filter(Boolean).join(' · '))].join('')}</div>
       <div class="row" style="gap:6px;margin-top:6px">${w.is_rewatch ? '<span class="badge rw">Rewatch</span>' : ''}${w.runtime ? `<span class="badge">${esc(fmtMins(w.runtime))}</span>` : ''}${(w.matched_people || []).map((n) => `<span class="badge">with ${esc(n)}</span>`).join('')}${w.notes ? `<span class="badge" title="${esc(w.notes)}">Notes</span>` : ''}</div>
     </div>
@@ -23,7 +23,7 @@ export function bindStubs(root, watches) {
 }
 
 export const titleCard = (t, extra = '') => `
-  <a class="card-title" href="${esc(titleHref(t))}">${poster(t)}<div><div class="name">${esc(t.name)}</div><div class="meta">${esc([t.year, typeLabel(t.media_type)].filter(Boolean).join(' · '))}</div>${extra}</div></a>`;
+  <a class="card-title" href="${esc(titleHref(t))}">${poster(t)}<div><div class="name">${esc(t.name)}</div>${origLine(t)}<div class="meta">${esc([t.year, typeLabel(t.media_type)].filter(Boolean).join(' · '))}</div>${extra}</div></a>`;
 
 // ---------------------------------------------------------------- home
 const pad2 = (x) => String(x).padStart(2, '0');
@@ -40,6 +40,12 @@ function dayLabel(iso, todayIso) {
   if (diff === 0) return `Today · ${date}`;
   if (diff === 1) return `Tomorrow · ${date}`;
   return `${fmtDate(iso, { weekday: 'short' })} ${date} · in ${diff} days`;
+}
+
+function backupDue(d, empty) {
+  if (empty) return false;
+  try { const until = localStorage.getItem('vj-backup-snooze'); if (until && until > new Date().toISOString()) return false; } catch { /* storage unavailable */ }
+  return !d.lastExportAt || Date.now() - new Date(d.lastExportAt).getTime() > 30 * 864e5;
 }
 
 export async function homeView(view, ctx) {
@@ -63,6 +69,8 @@ export async function homeView(view, ctx) {
       <p style="margin:0;max-width:40ch">Log the last thing you watched, or bring in your Google Docs log.</p>
       <div class="row" style="justify-content:center"><button class="btn primary" data-action="quick-log" type="button">${icon('plus')} Log a watch</button><a class="btn" href="#/data">Import from Google Docs</a></div>
     </div>` : ''}
+    ${backupDue(d, empty) ? `<div class="notice" id="bkp"><div><strong>Back up your journal</strong><div class="tiny">${d.lastExportAt ? `Last backup ${esc(fmtDate(d.lastExportAt.slice(0, 10)))}` : 'You haven’t saved a backup yet'} · ${d.totalWatches.toLocaleString('en-GB')} watches</div></div>
+      <div class="row" style="gap:6px"><button class="btn small primary" data-backup type="button">${icon('down')} Save backup</button><button class="btn small ghost" data-snooze type="button">Later</button></div></div>` : ''}
     <section class="section" id="upnext" ${empty ? 'hidden' : ''}><div class="spread"><h2>Up next to watch</h2></div><div class="strip un-strip"><div class="loading" style="grid-column:1/-1">Checking your shows for new episodes…</div></div></section>
     <section class="section" id="sched" hidden><div class="spread"><div><h2>Upcoming schedule</h2><span class="tiny" id="schedrange"></span></div>
       <div class="row" style="gap:6px"><button class="btn small icon" id="schedprev" type="button" aria-label="Earlier days">${icon('back')}</button><button class="btn small icon" id="schednext" type="button" aria-label="Later days">${icon('next')}</button><button id="schedmore" type="button" hidden></button></div></div>
@@ -125,6 +133,7 @@ export async function homeView(view, ctx) {
           <div class="behind"><span class="fill" style="width:${pct}%"></span><b>${u.behind} Behind</b></div>
           <button class="un-ep" data-unlog="${i}" type="button">${esc(epCode(u.next))}${u.next.name ? ` – ${esc(u.next.name)}` : ''}</button>
           <div class="un-show">${esc(u.title.name)}</div>
+          <button class="un-hide" data-hide="${i}" type="button" aria-label="Stop tracking ${esc(u.title.name)}">Hide</button>
         </div>`;
       }).join('');
     }
@@ -157,6 +166,26 @@ export async function homeView(view, ctx) {
       ctx.glanceSel = +gi.dataset.gi;
       $$('#glance .gc', view).forEach((b) => b.classList.toggle('sel', b === gi));
       $('#gday', view).innerHTML = dayDetail(d.glance[ctx.glanceDays].perDay[ctx.glanceSel]);
+      return;
+    }
+    if (e.target.closest('[data-backup]')) {
+      try { const data = await downloadBackup(api); toast(`Backup saved: ${data.watches.length.toLocaleString('en-GB')} watches. Keep the file somewhere safe.`); $('#bkp', view)?.remove(); }
+      catch (err) { toast(err.message, { bad: true }); }
+      return;
+    }
+    if (e.target.closest('[data-snooze]')) {
+      try { localStorage.setItem('vj-backup-snooze', new Date(Date.now() + 7 * 864e5).toISOString()); } catch { /* ignore */ }
+      $('#bkp', view)?.remove();
+      return;
+    }
+    const hide = e.target.closest('[data-hide]');
+    if (hide && track) {
+      const u = track.upNext[+hide.dataset.hide];
+      try {
+        await api.patchTitle(u.title.id, { hide_upnext: true });
+        hide.closest('.un').remove();
+        toast(`${u.title.name} hidden from Up next`, { action: 'Undo', onAction: async () => { await api.patchTitle(u.title.id, { hide_upnext: false }); window.dispatchEvent(new CustomEvent('vj:changed')); } });
+      } catch (err) { toast(err.message, { bad: true }); }
       return;
     }
     const tick = e.target.closest('[data-tick]');
@@ -252,6 +281,7 @@ export async function titleView(view, ctx, { ref, savedId }) {
       <div class="hero-grid">${poster(d)}
         <div class="hero-info">
           <h1>${esc(d.name)}</h1>
+          ${(details?.original_name || title?.original_name) ? `<p class="orig" lang="${/[\u3040-\u30ff]/.test(details?.original_name || title?.original_name) ? 'ja' : /[\uac00-\ud7af]/.test(details?.original_name || title?.original_name) ? 'ko' : 'zh-Hant'}">${esc(details?.original_name || title?.original_name)}</p>` : ''}
           <div class="facts">${[d.year, typeLabel(d.media_type), d.runtime ? fmtMins(d.runtime) + (d.media_type === 'tv' ? ' / ep' : '') : null, ...(d.genres || []).slice(0, 3)].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
           ${watches.length ? `<div class="row"><span class="badge ok">${icon('check').replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:3"')} Watched ${watches.length}×</span>${ratings.length ? `<span class="rating">${Math.max(...ratings)}</span><span class="tiny">your best</span>` : ''}</div>` : ''}
           ${data.catalogError ? `<div class="tiny">Catalogue unavailable right now — showing your saved copy.</div>` : ''}
@@ -264,8 +294,12 @@ export async function titleView(view, ctx, { ref, savedId }) {
       </div>
     </section>
     ${d.overview ? `<p class="overview" style="margin-top:22px">${esc(d.overview)}</p>` : ''}
+    <section class="section" id="wtw" hidden></section>
     ${watches.length ? `<section class="section"><div class="spread"><h2>Your watches</h2></div><div class="stubs" id="mine">${watches.map((w) => stubRow({ ...w, title: { ...d, id: title?.id } })).join('')}</div></section>` : ''}
-    ${d.media_type === 'tv' && seasons.length ? `<section class="section"><div class="spread"><h2>Episodes</h2></div>
+    ${d.media_type === 'tv' && seasons.length ? `<section class="section"><div class="spread"><h2>Episodes</h2>
+        <div class="row" style="gap:6px"><button class="btn small" data-markseason type="button">${icon('check')} Mark season watched</button>
+        ${title?.id ? `<button class="btn small ghost" data-track type="button">${title.hide_upnext ? 'Show in Up next' : 'Stop tracking'}</button>` : ''}</div></div>
+      ${title?.hide_upnext ? '<p class="tiny" style="margin:-4px 0 10px">Hidden from Up next and the schedule.</p>' : ''}
       <div class="chips" id="seasons">${seasons.map((s, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-season="${s.number}" type="button">${esc(s.name || `Season ${s.number}`)}</button>`).join('')}</div>
       <div class="episodes" id="eps" style="margin-top:12px"></div></section>` : ''}
     <section class="section"><div class="spread"><h2>Cast &amp; crew</h2><button class="btn small" data-credits type="button">${icon('edit')} Edit</button></div>
@@ -276,11 +310,13 @@ export async function titleView(view, ctx, { ref, savedId }) {
   const mine = () => watches.map((w) => ({ ...w, title: { ...d, id: title?.id, ref: tRef, source: title?.source || details?.source } }));
   bindStubs(view, mine);
 
+  let curSeason = null, curEps = [];
   async function showSeason(n) {
     const box = $('#eps', view);
     box.innerHTML = '<div class="loading">Loading episodes…</div>';
     try {
       const { episodes } = await api.season(tRef, n);
+      curSeason = n; curEps = episodes;
       box.innerHTML = episodes.map((e) => {
         const seen = seenEps.has(`${n}:${e.episode}`);
         return `<div class="ep ${seen ? 'seen' : ''}"><span class="no">${e.episode}</span><div><div style="font-weight:700;line-height:1.25">${esc(e.name || `Episode ${e.episode}`)}</div><div class="tiny">${esc([e.airdate ? fmtDate(e.airdate) : '', e.runtime ? fmtMins(e.runtime) : ''].filter(Boolean).join(' · '))}${seen ? ' · watched' : ''}</div>${e.overview ? `<p class="ep-ov" data-ov>${esc(e.overview)}</p>` : ''}</div>
@@ -288,7 +324,47 @@ export async function titleView(view, ctx, { ref, savedId }) {
       }).join('') || '<p class="muted">No episode list available.</p>';
     } catch (err) { box.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
   }
-  if (seasons.length && d.media_type === 'tv') showSeason(seasons[0].number);
+  if (seasons.length && d.media_type === 'tv') {
+    // Open on the season of your next unwatched episode, if you've started.
+    const lastSeen = watches.filter((w) => w.episode != null).sort((a, b) => a.season - b.season || a.episode - b.episode).pop();
+    const start = lastSeen && seasons.some((x) => x.number === lastSeen.season) ? lastSeen.season : seasons[0].number;
+    $$('#seasons .chip', view).forEach((c) => c.classList.toggle('on', +c.dataset.season === start));
+    showSeason(start);
+  }
+  if (tRef && tRef.startsWith('tmdb:')) {
+    api.providers(tRef).then(({ providers: pr }) => {
+      const box = $('#wtw', view);
+      if (!box || !pr) return;
+      const group = (label, list) => (list.length ? `<div class="wtw-g"><span class="tiny">${label}</span><div class="wtw-logos">${list.map((x) => `<span class="wtw-p" title="${esc(x.name)}">${x.logo ? `<img src="${esc(x.logo)}" alt="${esc(x.name)}" loading="lazy" referrerpolicy="no-referrer">` : esc(x.name)}</span>`).join('')}</div></div>` : '');
+      const html = group('Stream', pr.stream) + group('Free', pr.free) + group('Rent', pr.rent) + group('Buy', pr.buy);
+      if (!html) return;
+      box.innerHTML = `<div class="spread"><h2>Where to watch in the UK</h2></div><div class="wtw">${html}</div>
+        <p class="tiny" style="margin-top:8px">${pr.link ? `<a href="${esc(pr.link)}" target="_blank" rel="noopener">See all options</a> · ` : ''}Data from JustWatch</p>`;
+      box.hidden = false;
+    }).catch(() => {});
+  }
+
+  function openMarkSeason() {
+    if (curSeason == null) return;
+    const seenNow = new Set(watches.filter((w) => w.season === curSeason && w.episode != null).map((w) => w.episode));
+    const t0 = todayISO();
+    const aired = curEps.filter((e) => !e.airdate || e.airdate <= t0);
+    const todo = aired.filter((e) => !seenNow.has(e.episode));
+    const s = sheet(`<div class="sheet-head"><h2>Mark Season ${curSeason} watched</h2><button class="btn icon ghost" data-close type="button" aria-label="Close">${icon('close')}</button></div>
+      ${todo.length ? `<form class="form" id="msf">
+        <p style="margin:0">This logs <strong>${todo.length} episode${todo.length === 1 ? '' : 's'}</strong> you haven’t logged yet${aired.length < curEps.length ? `, leaving out ${curEps.length - aired.length} that haven’t aired` : ''}.</p>
+        <label class="f">Watched on<input type="date" id="msdate" value="${t0}" max="${t0}" required></label>
+        <button class="btn primary" type="submit" style="justify-content:center">Log ${todo.length} episode${todo.length === 1 ? '' : 's'}</button></form>`
+        : `<p>You’ve already logged every aired episode of this season.</p><button class="btn" data-close type="button">Close</button>`}`);
+    $('#msf', s.el)?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = ev.submitter; if (btn) { btn.disabled = true; btn.textContent = 'Logging…'; }
+      const date = $('#msdate', s.el).value;
+      const rows = todo.map((e) => ({ ref: tRef, snapshot: { name: d.name, year: d.year, media_type: 'tv' }, season: curSeason, episode: e.episode, episode_name: e.name || null, ...(e.runtime ? { runtime: e.runtime } : {}), watched_on: date }));
+      try { const r = await api.importTextCommit(rows, true); s.close(); toast(`Logged ${r.created} episode${r.created === 1 ? '' : 's'} of Season ${curSeason}`); changed(); }
+      catch (err) { toast(err.message, { bad: true }); if (btn) { btn.disabled = false; btn.textContent = 'Try again'; } }
+    });
+  }
 
   view.addEventListener('click', async (e) => {
     if (e.target.closest('[data-log]')) openLog({ ...target });
@@ -300,6 +376,12 @@ export async function titleView(view, ctx, { ref, savedId }) {
         if (inWatchlist && !tid) return;
         await toggleWatchlist({ ...target, title_id: tid, on: inWatchlist });
       } catch (err) { toast(err.message, { bad: true }); }
+    }
+    if (e.target.closest('[data-markseason]')) { openMarkSeason(); return; }
+    if (e.target.closest('[data-track]')) {
+      try { await api.patchTitle(title.id, { hide_upnext: !title.hide_upnext }); toast(title.hide_upnext ? 'Back in Up next' : 'Hidden from Up next'); changed(); }
+      catch (err) { toast(err.message, { bad: true }); }
+      return;
     }
     if (e.target.closest('[data-credits]')) openCreditsEditor({ ...target, credits });
     const ar = e.target.closest('[data-addrole]');
@@ -340,7 +422,7 @@ export async function personView(view, ctx, key) {
       const onWl = c.lists?.includes(ctx.watchlistId);
       return `<div class="card-title"><a href="${esc(titleHref(c))}" style="display:grid;gap:8px;text-decoration:none;position:relative">${poster(c)}
         <span class="corner">${c.watches ? `<span class="badge ok">✓ ${c.watches > 1 ? `×${c.watches}` : 'Seen'}</span>` : ''}${onWl ? '<span class="badge">Saved</span>' : ''}</span>
-        <div><div class="name">${esc(c.name)}</div><div class="meta">${esc([c.year, typeLabel(c.media_type)].filter(Boolean).join(' · '))}${c.character ? `<br>as ${esc(c.character)}` : c.job ? `<br>${esc(c.job)}` : ''}</div></div></a>
+        <div><div class="name">${esc(c.name)}</div>${origLine(c)}<div class="meta">${esc([c.year, typeLabel(c.media_type)].filter(Boolean).join(' · '))}${c.character ? `<br>as ${esc(c.character)}` : c.job ? `<br>${esc(c.job)}` : ''}</div></div></a>
         <div class="card-actions"><button class="btn small" data-plog="${esc(c.ref)}" type="button" aria-label="Log ${esc(c.name)}">${icon('check')}</button><button class="btn small ${onWl ? 'on' : ''}" data-psave="${esc(c.ref)}" type="button" aria-label="Save ${esc(c.name)}">${icon('bookmark')}</button></div></div>`;
     }).join('') || '<p class="muted">No credits match these filters.</p>';
   };

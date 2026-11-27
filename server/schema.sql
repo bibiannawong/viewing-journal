@@ -83,3 +83,10 @@ create table if not exists list_items (
 
 -- Times imported from other apps that are placeholders (e.g. broadcast times) rather than when you watched.
 alter table watches add column if not exists time_estimated boolean not null default false;
+
+-- Original-language title (e.g. 無間道 for Infernal Affairs), when it differs from the English one.
+alter table titles add column if not exists original_name text;
+-- Shows the user has stopped following: left out of Up next and the schedule.
+alter table titles add column if not exists hide_upnext boolean not null default false;
+-- When the user last exported a backup (for the reminder).
+alter table users add column if not exists last_export_at timestamptz;

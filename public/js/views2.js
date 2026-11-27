@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, typeLabel, titleHref, personHref, debounce, toast, confirmSheet } from './ui.js';
+import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, typeLabel, titleHref, personHref, debounce, toast, confirmSheet, downloadBackup, origLine } from './ui.js';
 import { openLog, openSearch, changed } from './sheets.js';
 import { stubRow, bindStubs, titleCard } from './views.js';
 import { parseTrakt } from './trakt.js';
@@ -185,6 +185,7 @@ export async function recapView(view, ctx) {
   view.innerHTML = `
     <div class="page-head">
       <div class="seg" id="pseg" style="justify-self:start"><button data-p="month" class="${st.period === 'month' ? 'on' : ''}" type="button">Month</button><button data-p="year" class="${st.period === 'year' ? 'on' : ''}" type="button">Year</button><button data-p="all" class="${st.period === 'all' ? 'on' : ''}" type="button">All time</button></div>
+      ${st.period === 'year' ? `<a class="btn small primary" href="#/wrapped?year=${st.year}" style="justify-self:start">${st.year} Wrapped ${icon('next')}</a>` : ''}
       <div class="period">${st.period !== 'all' ? `<button class="btn icon" data-step="-1" type="button" aria-label="Previous">${icon('back')}</button>` : ''}<h1>${esc(r.range.label)}</h1>${st.period !== 'all' ? `<button class="btn icon" data-step="1" type="button" aria-label="Next">${icon('next')}</button>` : ''}</div>
     </div>
     ${!t.watches ? `<div class="empty">No watches logged ${st.period === 'all' ? 'yet' : 'in this period'}.${prev?.totals.watches ? ` ${esc(prevName)} had ${prev.totals.watches}.` : ''}</div>` : `
@@ -456,13 +457,8 @@ March 2024
   });
 
   $('#export', view).addEventListener('click', async () => {
-    try {
-      const data = await api.exportData();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-      const a = Object.assign(document.createElement('a'), { href: url, download: `viewing-journal-${new Date().toISOString().slice(0, 10)}.json` });
-      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-      toast(`Exported ${data.watches.length} watches`);
-    } catch (err) { toast(err.message, { bad: true }); }
+    try { const data = await downloadBackup(api); toast(`Exported ${data.watches.length.toLocaleString('en-GB')} watches`); }
+    catch (err) { toast(err.message, { bad: true }); }
   });
   $('#jfile', view).addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -520,4 +516,60 @@ export async function authView(root, onDone) {
     $('#swap', root)?.addEventListener('click', () => { mode = mode === 'signup' ? 'login' : 'signup'; paint(); });
   };
   paint();
+}
+
+// ---------------------------------------------------------------- yearly Wrapped
+export async function wrappedView(view, ctx) {
+  const now = new Date();
+  const year = +ctx.query.year || (now.getMonth() >= 10 ? now.getFullYear() : now.getFullYear() - 1);
+  view.innerHTML = '<div class="loading">Putting your year together…</div>';
+  const r = await api.recap({ period: 'year', year });
+  document.title = `${year} Wrapped · Viewing Journal`;
+  const t = r.totals;
+  if (!t.watches) {
+    view.innerHTML = `<div class="page-head"><a class="btn small ghost" href="#/recap" style="justify-self:start">${icon('back')} Recap</a><h1>${year} Wrapped</h1></div><div class="empty">Nothing logged in ${year}.</div>`;
+    return;
+  }
+  const hours = Math.round(t.minutes / 60);
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const bm = (r.breakdown || []).reduce((a, b, i) => (b.minutes > (a?.minutes ?? -1) ? { ...b, i } : a), null);
+  const topShow = r.mostWatched.find((x) => x.media_type === 'tv');
+  const topFilm = r.highestRated.find((x) => x.media_type === 'movie') || r.mostWatched.find((x) => x.media_type === 'movie');
+  const person = (label, p) => (p ? `<a class="wr-person" href="${esc(personHref(p))}">${avatar(p)}<div><span class="tiny">${label}</span><strong>${esc(p.name)}</strong><span class="tiny">${esc([p.films ? `${p.films} film${p.films === 1 ? '' : 's'}` : '', p.seasons ? `${p.seasons} TV season${p.seasons === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</span></div></a>` : '');
+  const big = (n, label) => `<div class="wr-num"><b>${n}</b><span>${label}</span></div>`;
+  const prev = r.previous?.totals?.minutes;
+  const change = prev ? Math.round(((t.minutes - prev) / prev) * 100) : null;
+  const card = (x, extra = '') => (x ? `<a class="wr-feature" href="#/saved/${esc(x.id)}">${poster(x)}<div>${extra}<h3>${esc(x.name)}</h3>${origLine(x)}</div></a>` : '');
+  const epText = (w) => (w.season != null && w.episode != null ? ` · S${w.season} E${w.episode}` : '');
+  view.innerHTML = `
+    <article class="wrapped">
+      <div class="row" style="justify-content:space-between"><a class="btn small ghost" href="#/recap">${icon('back')} Recap</a>
+        <div class="row" style="gap:6px"><a class="btn small icon" href="#/wrapped?year=${year - 1}" aria-label="${year - 1}">${icon('back')}</a><a class="btn small icon" href="#/wrapped?year=${year + 1}" aria-label="${year + 1}">${icon('next')}</a></div></div>
+      <header class="wr-hero">
+        <span class="wr-kicker">Your year in film &amp; TV</span>
+        <h1>${year}</h1>
+        <p class="wr-lead"><b>${hours.toLocaleString('en-GB')}</b> hours watched${change != null ? ` <span class="wr-chip">${change >= 0 ? '+' : '−'}${Math.abs(change)}% on ${year - 1}</span>` : ''}</p>
+      </header>
+      <section class="wr-nums">${big(t.movies.toLocaleString('en-GB'), 'films')}${big(t.episodes.toLocaleString('en-GB'), 'episodes')}${big(t.titles.toLocaleString('en-GB'), 'different titles')}${big(t.activeDays, 'days with something on')}${big(t.longestStreak, 'day longest streak')}${big(t.rewatches, 'rewatches')}</section>
+      <section class="wr-grid">
+        ${topShow ? `<div class="wr-block"><span class="wr-label">Your show of the year</span>${card(topShow, `<span class="tiny">${topShow.count} episodes · ${esc(fmtMins(topShow.minutes))}</span>`)}</div>` : ''}
+        ${topFilm ? `<div class="wr-block"><span class="wr-label">${topFilm.rating ? 'Your top-rated film' : 'Your most-watched film'}</span>${card(topFilm, topFilm.rating ? `<span class="rating">${topFilm.rating}</span>` : '')}</div>` : ''}
+      </section>
+      <section class="wr-block"><span class="wr-label">Most watched</span>
+        <div class="strip">${r.mostWatched.slice(0, 8).map((x) => `<a class="card-title" href="#/saved/${esc(x.id)}">${poster(x)}<div class="name">${esc(x.name)}</div><div class="meta">${esc(fmtMins(x.minutes))}</div></a>`).join('')}</div></section>
+      <section class="wr-people">
+        ${person('Actor', r.people.actors[0])}${person('Actress', r.people.actresses[0])}${person('Director', r.people.directors[0])}${person('Writer', r.people.writers[0])}
+      </section>
+      <section class="wr-grid">
+        <div class="wr-block wr-fact"><span class="wr-label">Top genre</span><b>${esc(r.topGenres[0]?.name || '—')}</b><span class="tiny">${r.topGenres.slice(1, 4).map((g) => esc(g.name)).join(' · ')}</span></div>
+        <div class="wr-block wr-fact"><span class="wr-label">Busiest month</span><b>${bm ? months[bm.i] : '—'}</b><span class="tiny">${bm ? esc(fmtMins(bm.minutes)) : ''}</span></div>
+        <div class="wr-block wr-fact"><span class="wr-label">Favourite night</span><b>${esc(r.when.busiestDay ? r.when.busiestDay + 's' : '—')}</b><span class="tiny">${r.when.busiestHour != null ? `usually around ${String(r.when.busiestHour).padStart(2, '0')}:00` : ''}</span></div>
+        <div class="wr-block wr-fact"><span class="wr-label">Average rating</span><b>${t.avgRating ?? '—'}</b><span class="tiny">${r.highestRated.length ? `Top: ${esc(r.highestRated[0].name)}` : ''}</span></div>
+      </section>
+      <section class="wr-grid">
+        ${r.firstWatch ? `<div class="wr-block"><span class="wr-label">First watch of ${year}</span>${card(r.firstWatch, `<span class="tiny">${esc(fmtDate(r.firstWatch.watched_on))}${epText(r.firstWatch)}</span>`)}</div>` : ''}
+        ${r.lastWatch ? `<div class="wr-block"><span class="wr-label">Most recent</span>${card(r.lastWatch, `<span class="tiny">${esc(fmtDate(r.lastWatch.watched_on))}${epText(r.lastWatch)}</span>`)}</div>` : ''}
+      </section>
+      <p class="tiny" style="text-align:center;margin:28px 0 0">Films count once; TV counts once per season for people and genres.</p>
+    </article>`;
 }

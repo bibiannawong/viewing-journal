@@ -161,7 +161,14 @@ export function computeRecap(all, opts) {
       busiestHour: timed ? peak(byHour).hour : null,
     },
     streak: longestStreak(ws.map((w) => w.watched_on)),
+    firstWatch: null, lastWatch: null,
   };
+  if (ws.length) {
+    const sorted = [...ws].sort((a, b) => (a.watched_on + (a.watched_time || '')).localeCompare(b.watched_on + (b.watched_time || '')));
+    const pick = (w) => ({ ...titleCard(w.title), watched_on: w.watched_on, season: w.season ?? null, episode: w.episode ?? null });
+    recap.firstWatch = pick(sorted[0]);
+    recap.lastWatch = pick(sorted[sorted.length - 1]);
+  }
 
   if (range.period === 'month') {
     const days = lastDay(range.year, range.month);

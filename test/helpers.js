@@ -27,6 +27,7 @@ export const TITLES = {
   'tmdb:tv:95396': { name: 'Severance', year: 2022, runtime: 50, genres: ['Drama', 'Mystery'],
     credits: [credit(PEOPLE.scott, 'cast', 0, 'Mark'), credit(PEOPLE.erickson, 'creator')], seasons: [{ number: 1, name: 'Season 1', episode_count: 9 }, { number: 2, name: 'Season 2', episode_count: 10 }] },
   'tmdb:movie:999': { name: 'Unknown Indie', year: 2019, runtime: null, genres: [], credits: [] },
+  'tmdb:movie:11647': { name: 'Infernal Affairs', original_name: '無間道', year: 2002, runtime: 101, genres: ['Crime'], credits: [] },
 };
 
 export function fakeProvider() {
@@ -52,6 +53,9 @@ export function fakeProvider() {
     async title(mt, id) { calls.title++; return details(`tmdb:${mt}:${id}`); },
     async season(id, n) {
       return { season: +n, episodes: Array.from({ length: 9 }, (_, i) => ({ season: +n, episode: i + 1, name: `Episode ${i + 1}`, runtime: 50 + i, airdate: '2022-02-18', overview: `What happens in episode ${i + 1}.` })) };
+    },
+    async providers(mt, id) {
+      return id === '693134' ? { link: 'https://www.themoviedb.org/movie/693134/watch?locale=GB', stream: [{ name: 'Netflix', logo: null }], free: [], rent: [{ name: 'Apple TV', logo: null }], buy: [] } : null;
     },
     async episodes(id) {
       if (String(id) !== '95396') return { network: null, episodes: [] };

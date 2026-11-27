@@ -244,3 +244,23 @@ test('imported round-hour times can be marked estimated and are left out of "whe
   await me.patch(`/api/watches/${w.id}`, { watched_time: '09:00' });
   assert.equal((await me.get('/api/recap?period=all')).data.when.timed, before - r.data.changed + 1, 'editing the time makes it count again');
 });
+
+test('original titles, UK providers, backup reminder date and recap first/last watch', async () => {
+  const me = client(srv.base); await me.post('/api/auth/login', { ...ME, password: 'a brand new password' });
+  const w = await me.post('/api/watches', { ref: 'tmdb:movie:11647', watched_on: '2026-01-03', watched_time: '21:12' });
+  assert.equal(w.data.watch.title.original_name, '無間道');
+  const hist = await me.get('/api/watches?q=infernal');
+  assert.equal(hist.data.items[0].title.original_name, '無間道', 'shown in history rows');
+  const pr = await me.get('/api/catalog/providers?ref=tmdb:movie:693134');
+  assert.deepEqual(pr.data.providers.stream.map((x) => x.name), ['Netflix']);
+  assert.equal((await me.get('/api/catalog/providers?ref=tmdb:movie:841')).data.providers, null);
+  assert.equal((await me.get('/api/home')).data.lastExportAt, null);
+  await me.get('/api/export');
+  assert.ok((await me.get('/api/home')).data.lastExportAt, 'export date recorded');
+  const fill = await me.post('/api/titles/fill-original', { limit: 50 });
+  assert.equal(fill.status, 200);
+  assert.equal(fill.data.remaining, 0);
+  const r = (await me.get('/api/recap?period=year&year=2026')).data;
+  assert.equal(r.firstWatch.name, 'Infernal Affairs');
+  assert.ok(r.lastWatch.watched_on >= r.firstWatch.watched_on);
+});

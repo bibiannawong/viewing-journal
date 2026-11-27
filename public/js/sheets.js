@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { esc, $, $$, sheet, toast, poster, avatar, icon, today, shiftDay, nowTime, fmtMins, typeLabel, debounce, confirmSheet, initials } from './ui.js';
+import { esc, $, $$, sheet, toast, poster, avatar, icon, today, shiftDay, nowTime, fmtMins, typeLabel, debounce, confirmSheet, initials, origLine } from './ui.js';
 
 export const changed = () => window.dispatchEvent(new CustomEvent('vj:changed'));
 
@@ -29,7 +29,7 @@ export function openSearch({ mode = 'log', listId = null, listName = '' } = {}) 
       if (my !== seq) return;
       last = r;
       out.innerHTML = [
-        ...r.titles.map((t, i) => `<button class="result" data-i="${i}" type="button">${poster(t)}<div><div class="t">${esc(t.name)}</div><div class="s">${esc([t.year, typeLabel(t.media_type)].filter(Boolean).join(' · '))}${t.overview ? ` — ${esc(t.overview.slice(0, 90))}${t.overview.length > 90 ? '…' : ''}` : ''}</div></div><span class="badge">${mode === 'list' ? 'Add' : 'Log'}</span></button>`),
+        ...r.titles.map((t, i) => `<button class="result" data-i="${i}" type="button">${poster(t)}<div><div class="t">${esc(t.name)}</div>${origLine(t)}<div class="s">${esc([t.year, typeLabel(t.media_type)].filter(Boolean).join(' · '))}${t.overview ? ` — ${esc(t.overview.slice(0, 90))}${t.overview.length > 90 ? '…' : ''}` : ''}</div></div><span class="badge">${mode === 'list' ? 'Add' : 'Log'}</span></button>`),
         ...(mode === 'log' ? r.people.slice(0, 4).map((p) => `<a class="result" href="#/person/${encodeURIComponent(p.key)}" data-close>${avatar(p)}<div><div class="t">${esc(p.name)}</div><div class="s">${esc(p.known_for || 'Person')}${p.subtitle ? ` · ${esc(p.subtitle)}` : ''}</div></div><span class="badge">Filmography</span></a>`) : []),
         `<button class="result" data-manual type="button"><div class="poster"><div class="ph" style="--h:20"><b>+</b></div></div><div><div class="t">Add “${esc(q)}” myself</div><div class="s">For anything the catalogue doesn’t have</div></div><span></span></button>`,
       ].join('') || '<p class="tiny">No matches.</p>';

@@ -120,3 +120,15 @@ export function debounce(fn, ms) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
+
+/** Original-language title as a small line, when it differs from the English one. */
+export const origLine = (t, cls = 'orig-sm') => (t?.original_name ? `<div class="${cls}">${esc(t.original_name)}</div>` : '');
+
+/** Downloads a full backup and records the export date on the server. */
+export async function downloadBackup(apiObj) {
+  const data = await apiObj.exportData();
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `viewing-journal-${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return data;
+}

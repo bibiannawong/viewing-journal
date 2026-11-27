@@ -31,6 +31,8 @@ export const api = {
   search: (q, type) => call('GET', `/api/catalog/search?${qs({ q, type })}`),
   catalogTitle: (ref) => call('GET', `/api/catalog/title?${qs({ ref })}`),
   season: (ref, season) => call('GET', `/api/catalog/season?${qs({ ref, season })}`),
+  providers: (ref) => call('GET', `/api/catalog/providers?${qs({ ref })}`),
+  fillOriginal: (limit = 150) => call('POST', '/api/titles/fill-original', { limit }),
   person: (key) => call('GET', `/api/catalog/person?${qs({ key })}`),
   saveTitle: (b) => call('POST', '/api/titles', b),
   savedTitle: (id) => call('GET', `/api/titles/${id}`),

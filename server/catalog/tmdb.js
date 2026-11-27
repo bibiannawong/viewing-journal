@@ -4,6 +4,12 @@ const API = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
 const img = (p, size) => (p ? `${IMG}${size}${p}` : null);
 const gender = (g) => (g === 1 ? 'female' : g === 2 ? 'male' : null);
+/** The original-language title, only when it differs from the (English) one shown. */
+const original = (r) => {
+  const o = r.original_title || r.original_name;
+  const n = r.title || r.name;
+  return o && n && o.trim().toLowerCase() !== n.trim().toLowerCase() ? o : null;
+};
 
 export function tmdbProvider(credential, opts = {}) {
   // v4 read-access tokens are long JWTs; v3 keys are 32 hex characters.
@@ -33,7 +39,7 @@ export function tmdbProvider(credential, opts = {}) {
         } else if (mt === 'movie' || mt === 'tv') {
           titles.push({
             ref: `tmdb:${mt}:${r.id}`, source: 'tmdb', media_type: mt,
-            name: r.title || r.name, year: yearOf(r.release_date || r.first_air_date),
+            name: r.title || r.name, original_name: original(r), year: yearOf(r.release_date || r.first_air_date),
             poster: img(r.poster_path, 'w342'), overview: r.overview || '',
             popularity: r.popularity || 0,
           });
@@ -48,7 +54,7 @@ export function tmdbProvider(credential, opts = {}) {
         const d = await get(`/movie/${id}`, { append_to_response: 'credits' });
         return {
           ref: `tmdb:movie:${d.id}`, source: 'tmdb', source_id: String(d.id), media_type: 'movie',
-          name: d.title, year: yearOf(d.release_date), poster: img(d.poster_path, 'w500'),
+          name: d.title, original_name: original(d), year: yearOf(d.release_date), poster: img(d.poster_path, 'w500'),
           backdrop: img(d.backdrop_path, 'w1280'), overview: d.overview || '',
           runtime: d.runtime || null, genres: (d.genres || []).map((g) => g.name),
           credits: credits(d.credits), seasons: [],
@@ -61,7 +67,7 @@ export function tmdbProvider(credential, opts = {}) {
       }
       return {
         ref: `tmdb:tv:${d.id}`, source: 'tmdb', source_id: String(d.id), media_type: 'tv',
-        name: d.name, year: yearOf(d.first_air_date), poster: img(d.poster_path, 'w500'), network: d.networks?.[0]?.name || null,
+        name: d.name, original_name: original(d), year: yearOf(d.first_air_date), poster: img(d.poster_path, 'w500'), network: d.networks?.[0]?.name || null,
         backdrop: img(d.backdrop_path, 'w1280'), overview: d.overview || '',
         runtime: (d.episode_run_time || [])[0] || d.last_episode_to_air?.runtime || null,
         genres: (d.genres || []).map((g) => g.name),
@@ -83,6 +89,16 @@ export function tmdbProvider(credential, opts = {}) {
       };
     },
 
+    /** UK streaming / rent / buy options (data from JustWatch via TMDB). */
+    async providers(mediaType, id) {
+      const d = await get(`/${mediaType}/${id}/watch/providers`);
+      const gb = d.results?.GB;
+      if (!gb) return null;
+      const list = (xs) => (xs || []).sort((a, b) => (a.display_priority ?? 99) - (b.display_priority ?? 99))
+        .map((p) => ({ name: p.provider_name, logo: img(p.logo_path, 'w92') }));
+      return { link: gb.link || null, stream: list(gb.flatrate), free: list([...(gb.free || []), ...(gb.ads || [])]), rent: list(gb.rent), buy: list(gb.buy) };
+    },
+
     async episodes(id, { fromSeason = 1, title } = {}) {
       const d = title ? await title() : await this.title('tv', id);
       const seasons = (d.seasons || []).filter((x) => x.number > 0 && x.episode_count > 0);
@@ -102,7 +118,7 @@ export function tmdbProvider(credential, opts = {}) {
         if (c.media_type !== 'movie' && c.media_type !== 'tv') return;
         const ref = `tmdb:${c.media_type}:${c.id}`;
         const cur = byRef.get(ref) || {
-          ref, media_type: c.media_type, name: c.title || c.name,
+          ref, media_type: c.media_type, name: c.title || c.name, original_name: original(c),
           year: yearOf(c.release_date || c.first_air_date), poster: img(c.poster_path, 'w342'),
           roles: [], character: '', job: '', popularity: c.popularity || 0, episode_count: c.episode_count || null,
         };

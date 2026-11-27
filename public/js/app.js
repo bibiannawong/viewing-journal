@@ -2,7 +2,7 @@ import { api, onUnauthorized } from './api.js';
 import { $, $$, esc, closeAllSheets } from './ui.js';
 import { openSearch } from './sheets.js';
 import { homeView, searchView, titleView, personView } from './views.js';
-import { historyView, listsView, listView, recapView, dataView, authView } from './views2.js';
+import { historyView, listsView, listView, recapView, dataView, authView, wrappedView } from './views2.js';
 
 const ctx = { user: null, catalog: null, watchlistId: null, query: {} };
 
@@ -16,6 +16,7 @@ const routes = [
   [/^\/lists$/, 'lists', (v) => listsView(v, ctx)],
   [/^\/list\/([0-9a-f-]{36})$/, 'lists', (v, m) => listView(v, ctx, m[1])],
   [/^\/recap$/, 'recap', (v) => recapView(v, ctx)],
+  [/^\/wrapped$/, 'recap', (v) => wrappedView(v, ctx)],
   [/^\/data$/, 'data', (v) => dataView(v, ctx)],
 ];
 

@@ -48,6 +48,7 @@ function titleOut(t) {
     id: t.id, ref: `${t.source}:${t.media_type}:${t.source_id}`, source: t.source, source_id: t.source_id,
     media_type: t.media_type, name: t.name, year: t.year, poster_url: t.poster_url, backdrop_url: t.backdrop_url,
     overview: t.overview, runtime: t.runtime, genres: t.genres || [], credits: t.credits || [],
+    original_name: t.original_name || null, hide_upnext: !!t.hide_upnext,
   };
 }
 
@@ -65,13 +66,14 @@ export function createApp({ db, catalog, config = {} }) {
 
   async function insertTitle(userId, d, q = db) {
     const { rows } = await q.query(
-      `insert into titles (user_id, source, source_id, media_type, name, year, poster_url, backdrop_url, overview, runtime, genres, credits)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
+      `insert into titles (user_id, source, source_id, media_type, name, year, poster_url, backdrop_url, overview, runtime, genres, credits, original_name)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13)
        on conflict (user_id, source, source_id) do update set updated_at = titles.updated_at
        returning *`,
       [userId, d.source, String(d.source_id), d.media_type, String(d.name).slice(0, 300), d.year ?? null,
         httpsOrNull(d.poster ?? d.poster_url), httpsOrNull(d.backdrop ?? d.backdrop_url), optText(d.overview, 4000),
-        optInt(d.runtime, 0, 2000, 'runtime'), (d.genres || []).map(String).slice(0, 20), JSON.stringify(cleanCredits(d.credits || []))]
+        optInt(d.runtime, 0, 2000, 'runtime'), (d.genres || []).map(String).slice(0, 20), JSON.stringify(cleanCredits(d.credits || [])),
+        d.source === 'tmdb' ? optText(d.original_name, 300) ?? '' : optText(d.original_name, 300)]
     );
     return rows[0];
   }
@@ -474,6 +476,10 @@ export function createApp({ db, catalog, config = {} }) {
     try { details = source === 'manual' ? null : await catalog.title(query.ref); }
     catch (e) { if (!rows[0]) throw e; catalogError = e.message; }
     if (!details && !rows[0]) throw new HttpError(404, 'Title not found');
+    if (details && rows[0] && rows[0].original_name == null) {
+      rows[0].original_name = details.original_name || '';
+      await db.query('update titles set original_name = $3 where id = $1 and user_id = $2', [rows[0].id, user.id, rows[0].original_name]);
+    }
     return { details, catalogError, ...(await titleState(user.id, rows[0])) };
   });
   route('GET', '/api/catalog/season', async ({ query }) => catalog.season(query.ref, optInt(query.season, 0, 200, 'season') ?? 1));
@@ -487,6 +493,23 @@ export function createApp({ db, catalog, config = {} }) {
     const mine = new Map(rows.map((r) => [r.ref, r]));
     person.credits = person.credits.map((c) => ({ ...c, watches: mine.get(c.ref)?.watches || 0, lists: mine.get(c.ref)?.lists || [] }));
     return person;
+  });
+
+  route('GET', '/api/catalog/providers', async ({ query }) => ({ providers: await catalog.providers(query.ref).catch(() => null) }));
+
+  // Fill in original-language titles for saved TMDB titles, a batch at a time.
+  route('POST', '/api/titles/fill-original', async ({ body, user }) => {
+    const limit = Math.min(optInt(body.limit, 1, 300, 'limit') ?? 100, 300);
+    const { rows } = await db.query(`select id, source, media_type, source_id from titles where user_id = $1 and source = 'tmdb' and original_name is null limit $2`, [user.id, limit]);
+    let filled = 0;
+    await mapLimit(rows, 4, async (t) => {
+      let o = '';
+      try { o = (await catalog.title(`tmdb:${t.media_type}:${t.source_id}`)).original_name || ''; } catch (e) { if (e.status !== 404) return; }
+      await db.query('update titles set original_name = $3 where id = $1 and user_id = $2', [t.id, user.id, o]);
+      if (o) filled++;
+    });
+    const left = await db.query(`select count(*)::int as n from titles where user_id = $1 and source = 'tmdb' and original_name is null`, [user.id]);
+    return { checked: rows.length, filled, remaining: left.rows[0].n };
   });
 
   // Saved titles
@@ -504,6 +527,7 @@ export function createApp({ db, catalog, config = {} }) {
     if ('year' in body) add('year', optInt(body.year, 1870, 2100, 'year'));
     if ('genres' in body) add('genres', (Array.isArray(body.genres) ? body.genres : []).map((g) => String(g).trim()).filter(Boolean).slice(0, 20));
     if ('name' in body) { const n = optText(body.name, 300)?.trim(); if (!n) throw bad('Name cannot be empty'); add('name', n); }
+    if ('hide_upnext' in body) add('hide_upnext', !!body.hide_upnext);
     if (!sets.length) throw bad('Nothing to update');
     const { rows } = await db.query(`update titles set ${sets.join(', ')}, updated_at = now() where id = $1 and user_id = $2 returning *`, vals);
     if (!rows[0]) throw new HttpError(404, 'Title not found');
@@ -575,6 +599,8 @@ export function createApp({ db, catalog, config = {} }) {
     const month = computeRecap(all, { period: 'month', year: +today.slice(0, 4), month: +today.slice(5, 7) });
     return {
       glance: { 14: computeGlance(all, { today, days: 14 }), 30: computeGlance(all, { today, days: 30 }) },
+      lastExportAt: (await db.query('select last_export_at from users where id = $1', [user.id])).rows[0]?.last_export_at || null,
+      totalWatches: all.length,
       recent: recent.items,
       upNext: next.rows.sort((a, b) => (a.watched_on < b.watched_on ? 1 : -1)).slice(0, 8)
         .map((r) => ({ title: titleOut(r.title), last: { season: r.season, episode: r.episode, watched_on: r.watched_on } })),
@@ -591,7 +617,7 @@ export function createApp({ db, catalog, config = {} }) {
       const { rows: shows } = await db.query(
         `select t.*, (select max(watched_on) from watches w where w.title_id = t.id) as last_on,
                 (select max(season) from watches w where w.title_id = t.id and w.episode is not null) as max_season
-         from titles t where t.user_id = $1 and t.media_type = 'tv' and t.source <> 'manual'
+         from titles t where t.user_id = $1 and t.media_type = 'tv' and t.source <> 'manual' and not t.hide_upnext
            and ((select max(watched_on) from watches w where w.title_id = t.id) >= ($2::date - interval '2 years')
                 or exists (select 1 from list_items i where i.title_id = t.id))
          order by last_on desc nulls last limit 36`, [user.id, today]);
@@ -674,6 +700,7 @@ export function createApp({ db, catalog, config = {} }) {
 
   // Backups and imports
   route('GET', '/api/export', async ({ user, res }) => {
+    await db.query('update users set last_export_at = now() where id = $1', [user.id]);
     res.setHeader('Content-Disposition', `attachment; filename="viewing-journal-${new Date().toISOString().slice(0, 10)}.json"`);
     return exportData(user.id);
   });
