@@ -362,3 +362,15 @@ label.f { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var
 .ep .no, .ep .btn { margin-top: 2px; }
 #epov { margin: -4px 0 0; padding: 10px 12px; background: var(--card2); border-radius: 10px; cursor: default; }
 .sched-row .ep-ov { -webkit-line-clamp: 3; }
+
+/* tappable recap months, years and days */
+.cols button.c { border: 0; background: none; padding: 0; font: inherit; color: var(--muted); cursor: pointer; border-radius: 6px; }
+.cols button.c:hover i:not(.zero), .cols button.c.sel i:not(.zero) { background: #a3121f; }
+.cols button.c.sel { background: var(--red-soft); color: var(--ink); }
+.cal button.day { border: 0; font: inherit; cursor: pointer; }
+.cal button.day.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+.pick:not(:empty) { margin-top: 14px; display: grid; gap: 10px; }
+.pick-head h3 { font-size: 22px; }
+.cols .c b { font-weight: inherit; }
+.lbl-short { display: none; }
+@media (max-width: 520px) { .lbl-long { display: none; } .lbl-short { display: inline; } }

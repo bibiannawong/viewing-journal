@@ -178,7 +178,8 @@ export async function recapView(view, ctx) {
     const maxM = Math.max(1, ...r.calendar.map((c) => c.minutes));
     const lvl = (c) => (!c.count ? 0 : Math.max(1, Math.ceil((c.minutes / maxM) * 4)));
     calendar = `<section class="section"><div class="spread"><h2>Every day</h2><span class="tiny">${t.activeDays} active day${t.activeDays === 1 ? '' : 's'}${r.streak.days > 1 ? ` · best run ${esc(fmtDate(r.streak.start, { day: 'numeric', month: 'short' }))}–${esc(fmtDate(r.streak.end, { day: 'numeric', month: 'short' }))}` : ''}</span></div>
-      <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="dow">${x}</span>`).join('')}${'<span class="day blank"></span>'.repeat(offset)}${r.calendar.map((c) => `<span class="day" data-l="${lvl(c)}" title="${esc(fmtDate(c.date))}: ${c.count} watch${c.count === 1 ? '' : 'es'}, ${esc(fmtMins(c.minutes))}">${+c.date.slice(8)}</span>`).join('')}</div></section>`;
+      <div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="dow">${x}</span>`).join('')}${'<span class="day blank"></span>'.repeat(offset)}${r.calendar.map((c) => `<button class="day" data-l="${lvl(c)}" data-bday="${c.date}" type="button" aria-label="${esc(fmtDate(c.date))}: ${c.count} watch${c.count === 1 ? '' : 'es'}, ${esc(fmtMins(c.minutes))}">${+c.date.slice(8)}</button>`).join('')}</div>
+      <p class="tiny" style="margin-top:6px">Tap a day to see what you watched</p><div id="pick-cal" class="pick"></div></section>`;
   }
   const rankTitles = (list, right) => list.length ? `<div class="rank">${list.map((x, i) => `<a class="rank-row" href="${esc(titleHref({ ...x, ref: null, source: 'manual' }))}"><span class="pos">${i + 1}</span>${poster(x)}<div><div style="font-weight:700;line-height:1.25">${esc(x.name)}</div><div class="tiny">${esc([x.year, typeLabel(x.media_type)].filter(Boolean).join(' · '))}</div></div>${right(x)}</a>`).join('')}</div>` : '<p class="muted">Nothing yet.</p>';
   view.innerHTML = `
@@ -199,7 +200,9 @@ export async function recapView(view, ctx) {
     </div>
     ${calendar}
     ${bd.length > 1 ? `<section class="section"><div class="spread"><h2>${st.period === 'year' ? 'Month by month' : 'Year by year'}</h2><span class="tiny">hours watched</span></div>
-      <div class="cols${bd.length > 14 ? ' dense' : ''}" style="--n:${bd.length}">${bd.map((b, i) => `<div class="c" title="${esc(b.label)}: ${b.count} watches, ${esc(fmtMins(b.minutes))}">${bd.length > 14 ? '' : `<span>${b.minutes ? Math.round(b.minutes / 60) : ''}</span>`}<i class="${b.minutes ? '' : 'zero'}" style="height:${Math.max(2, (b.minutes / maxB) * 110)}px"></i><span>${bd.length <= 14 ? esc(b.label) : (i === 0 || i === bd.length - 1 || +b.label % 5 === 0) ? esc(st.period === 'all' ? `’${b.label.slice(2)}` : b.label) : ''}</span></div>`).join('')}</div>
+      <div class="cols${bd.length > 14 ? ' dense' : ''}" style="--n:${bd.length}">${bd.map((b, i) => `<button class="c${st.period === 'year' && ctx.recapPick?.key === `m${i}` ? ' sel' : ''}" data-bi="${i}" type="button" aria-label="${esc(st.period === 'year' ? `${b.label} ${st.year}` : b.label)}: ${b.count} watches, ${esc(fmtMins(b.minutes))}">${bd.length > 14 ? '' : `<span>${b.minutes ? Math.round(b.minutes / 60) : ''}</span>`}<i class="${b.minutes ? '' : 'zero'}" style="height:${Math.max(2, (b.minutes / maxB) * 110)}px"></i><span>${bd.length <= 14 ? (st.period === 'year' ? `<b class="lbl-long">${esc(b.label)}</b><b class="lbl-short">${esc(b.label[0])}</b>` : esc(b.label)) : (i === 0 || i === bd.length - 1 || +b.label % 5 === 0) ? esc(st.period === 'all' ? `’${b.label.slice(2)}` : b.label) : ''}</span></button>`).join('')}</div>
+      <p class="tiny" style="margin-top:6px">${st.period === 'year' ? 'Tap a month to see what you watched' : 'Tap a year to open its recap'}</p>
+      ${st.period === 'year' ? '<div id="pick-bd" class="pick"></div>' : ''}
       ${bd.length > 14 ? `<p class="tiny" style="margin-top:8px">Busiest year: ${esc((() => { const top = bd.reduce((a, b) => (b.minutes > a.minutes ? b : a)); return `${top.label}, ${fmtMins(top.minutes)}`; })())}</p>` : ''}</section>` : ''}
     ${whenHtml(r.when)}
     <div class="two-col section">
@@ -212,18 +215,59 @@ export async function recapView(view, ctx) {
       <section><h2 style="margin-bottom:14px">Highest rated</h2>${rankTitles(r.highestRated, (x) => `<span class="rating">${x.rating}</span>`)}</section>
       <section><h2>Most watched</h2><p class="tiny" style="margin:4px 0 14px">By time spent</p>${rankTitles(r.mostWatched, (x) => `<span class="badge">${x.media_type === 'tv' ? `${x.count} ep${x.count === 1 ? '' : 's'}` : `${x.count}×`} · ${esc(fmtMins(x.minutes))}</span>`)}</section>
     </div>`}`;
+  // Tapping a month (Year view) or a day (Month view) lists those watches; a year (All time) opens that year.
+  let pickSeq = 0;
+  async function showPick(boxId, from, to, title, key, btn) {
+    const box = $('#' + boxId, view);
+    if (!box) return;
+    $$('[data-bi].sel, [data-bday].sel', view).forEach((b) => b.classList.remove('sel'));
+    if (ctx.recapPick?.key === key && !box.hidden && box.innerHTML) { box.innerHTML = ''; ctx.recapPick = null; return; }
+    btn?.classList.add('sel');
+    ctx.recapPick = { key };
+    const my = ++pickSeq;
+    box.innerHTML = '<div class="loading">Loading…</div>';
+    try {
+      const res = await api.watches({ from, to, limit: 500 });
+      if (my !== pickSeq) return;
+      const mins = res.items.reduce((n, w) => n + (w.runtime || 0), 0);
+      pickItems = res.items;
+      box.innerHTML = `<div class="spread pick-head"><h3>${esc(title)}</h3><span class="tiny">${res.total.toLocaleString('en-GB')} watch${res.total === 1 ? '' : 'es'} · ${esc(fmtMins(mins))}</span></div>
+        ${res.items.length ? `<div class="stubs">${res.items.map(stubRow).join('')}</div>` : '<p class="muted">Nothing watched.</p>'}
+        ${res.total > res.items.length ? `<p class="tiny">Showing the latest ${res.items.length}.</p>` : ''}
+        ${boxId === 'pick-bd' ? `<button class="btn small ghost" data-openmonth="${from}" type="button">Open the full ${esc(title)} recap ${icon('next')}</button>` : ''}`;
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (err) { box.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
+  }
+  let pickItems = [];
   view.addEventListener('click', (e) => {
+    const w = e.target.closest('[data-watch]');
+    if (w && e.target.closest('.pick')) { const it = pickItems.find((x) => x.id === w.dataset.watch); if (it) openLog({ watch: it, title: it.title, title_id: it.title_id }); return; }
+    const bi = e.target.closest('[data-bi]');
+    if (bi) {
+      const b = bd[+bi.dataset.bi];
+      if (st.period === 'year') {
+        const m = +bi.dataset.bi + 1, last = new Date(st.year, m, 0).getDate();
+        const mm = String(m).padStart(2, '0');
+        showPick('pick-bd', `${st.year}-${mm}-01`, `${st.year}-${mm}-${last}`, `${fmtDate(`${st.year}-${mm}-01`, { month: 'long', year: 'numeric' })}`, `m${bi.dataset.bi}`, bi);
+      } else { st.period = 'year'; st.year = +b.label; ctx.recapPick = null; changed(); }
+      return;
+    }
+    const bday = e.target.closest('[data-bday]');
+    if (bday) { const d = bday.dataset.bday; showPick('pick-cal', d, d, fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }), `d${d}`, bday); return; }
+    const om = e.target.closest('[data-openmonth]');
+    if (om) { st.period = 'month'; st.year = +om.dataset.openmonth.slice(0, 4); st.month = +om.dataset.openmonth.slice(5, 7); ctx.recapPick = null; changed(); scrollTo(0, 0); return; }
     const pc = e.target.closest('[data-pc]');
     const pp = e.target.closest('[data-pp]');
     if (pp) { const box = pp.nextElementSibling; box.hidden = !box.hidden; pp.setAttribute('aria-expanded', String(!box.hidden)); return; }
     if (pc) { ctx.peopleTab = pc.dataset.pc; $$('#pcat [data-pc]', view).forEach((b) => b.classList.toggle('on', b === pc)); $('#plist', view).innerHTML = peopleList(r.people[ctx.peopleTab] || []); return; }
     const p = e.target.closest('[data-p]');
-    if (p) { st.period = p.dataset.p; changed(); }
+    if (p) { st.period = p.dataset.p; ctx.recapPick = null; changed(); }
     const s = e.target.closest('[data-step]');
     if (s) {
       const n = +s.dataset.step;
       if (st.period === 'year') st.year += n;
       else { st.month += n; if (st.month < 1) { st.month = 12; st.year--; } if (st.month > 12) { st.month = 1; st.year++; } }
+      ctx.recapPick = null;
       changed();
     }
   });
