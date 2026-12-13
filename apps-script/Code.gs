@@ -289,7 +289,7 @@ function deleteRowsWhere_(table, pred) {
 
 var SYNC_OVERLAP_MS = 15000;
 
-/** No `since`: everything (not deleted). With `since`: every record saved after it, deletions included. */
+/** No "since": everything (not deleted). With "since": every record saved after it, deletions included. */
 function syncPull_(p) {
   var serverTime = nowIso_();
   var since = p.since ? Date.parse(p.since) : NaN;
