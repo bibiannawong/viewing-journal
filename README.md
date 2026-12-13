@@ -1,6 +1,58 @@
 # Viewing Journal
 
-A private journal for what you watch: quick logging with ratings and notes, cast-and-crew filmographies, a watchlist and custom lists, Google Docs import, and monthly, yearly and all-time recaps. It syncs between phone and desktop through one account and one PostgreSQL database.
+A private journal for what you watch: quick logging with ratings and notes, cast-and-crew filmographies, a watchlist and custom lists, Google Docs and Trakt import, Up next and an airing schedule, and monthly, yearly and all-time recaps.
+
+## Version 2: free, no server to wake up
+
+The app now runs entirely in your browser and is hosted free on GitHub Pages (`docs/`). Your journal lives in a private Google Sheet, written by a small Google Apps Script back end (`apps-script/Code.gs`). Each device keeps a full copy of the journal, so the app opens straight away, works offline, and saves to Google in the background.
+
+| Part | Where | Cost |
+|---|---|---|
+| The app | `docs/` on GitHub Pages | £0 |
+| Your data | Google Sheet *Viewing Journal — Data*, backed up nightly to Drive (*Viewing Journal Backups*) | £0 |
+| Sign-in, sync, TMDB | `apps-script/Code.gs`, deployed as a Web app from your Google account | £0 |
+
+### Set it up (about 10 minutes)
+
+1. **Back end.** At script.google.com, create a project called *Viewing Journal*. Replace the contents of `Code.gs` with `apps-script/Code.gs` from this repo and save.
+2. **TMDB key.** Project Settings → Script Properties → add `TMDB_API_KEY` with your TMDB key (the same one Render used). Without it the app falls back to TVmaze and Wikidata.
+3. **Run setup.** Choose `setup` in the function menu, press Run, and allow the permissions. It creates the Sheet, the nightly backup and sets you (this Google account) as the only person who can sign in. To sign in with a different email, set `OWNER_EMAIL` in Script Properties.
+4. **Deploy.** Deploy → New deployment → Web app. Execute as: *Me*. Who has access: *Anyone*. Copy the Web app URL (it ends in `/exec`).
+5. **Connect the app.** Paste that URL into `docs/js/config.js`.
+6. **Host the app.** Make this repository public (Settings → General → Change visibility) and turn on Pages (Settings → Pages → Deploy from a branch → `main` → `/docs`). The app appears at `https://<your-github-name>.github.io/viewing-journal/`.
+
+### Move your journal across
+
+1. In the old app (Render), go to **Import, export & account → Export backup**.
+2. In the new app, sign in with the emailed code, then **Import, export & account → Import backup** and choose that file. Every watch, rating, note, list and credit edit comes across. Watches already in the journal are skipped, so importing twice is safe.
+3. Keep the app open until the menu shows **Saved**. Then the old Render service and Neon database can be deleted.
+
+### How sync works
+
+- Every change is saved on the device first and sent to the Sheet in the background. If you're offline it waits ("Offline · N waiting") and sends when you're back.
+- Changes from your other devices arrive when you open the app, every minute while it's open, or with **Sync now**.
+- If the same item was edited on two devices, the later edit wins.
+- Deleting keeps a marker for 90 days so other devices also delete it; then the nightly job removes it.
+
+### Updating
+
+- **App:** change files in `docs/` and bump `VERSION` in `docs/sw.js`. Devices pick it up the next time the app opens and show "Viewing Journal has been updated".
+- **Back end:** paste the new `Code.gs`, then Deploy → Manage deployments → Edit → Version: New version → Deploy. The URL stays the same.
+
+### Tests
+
+```bash
+node --test apps-script/test/*.test.js          # back end against an imitation of Apps Script
+node apps-script/test/dev-server.js 8787 &       # the app + imitation back end, for trying it locally
+python3 apps-script/test/e2e.py http://localhost:8787 backup.json shots/   # browser run-through
+```
+
+---
+
+## Version 1 (Node + PostgreSQL on Render)
+
+The original server version is kept below (`server/`, `public/`) until your journal has moved across.
+
 
 ## What's inside
 
