@@ -342,13 +342,16 @@ async function importBackup(data, { dryRun }) {
     changes.push({ table: 'Titles', record: rec });
   }
   const seen = new Set();
-  for (const w of store.all('Watches')) seen.add(`${w.title_id}|${w.watched_on}|${w.season ?? ''}|${w.episode ?? ''}`);
+  // Same title, day, episode AND time = the same watch. Two watches of the same episode on the
+  // same day at different times are real rewatches and are both kept.
+  const watchKey = (tid, w) => `${tid}|${w.watched_on}|${w.season ?? ''}|${w.episode ?? ''}|${String(w.watched_time || '').slice(0, 5)}`;
+  for (const w of store.all('Watches')) seen.add(watchKey(w.title_id, w));
   let added = 0, duplicates = 0;
   const newWatches = [];
   for (const w of data.watches) {
     if (!idMap.has(w.title_id) || !isDate(w.watched_on)) continue;
     const tid = idMap.get(w.title_id);
-    const key = `${tid}|${w.watched_on}|${w.season ?? ''}|${w.episode ?? ''}`;
+    const key = watchKey(tid, w);
     if (seen.has(key)) { duplicates++; continue; }
     seen.add(key);
     added++;
