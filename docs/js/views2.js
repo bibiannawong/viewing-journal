@@ -3,6 +3,7 @@ import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, typeLabel, titleHre
 import { openLog, openSearch, changed } from './sheets.js';
 import { stubRow, bindStubs, titleCard } from './views.js';
 import { parseTrakt } from './trakt.js';
+import { shareCard } from './share.js';
 import { onStatus, pull, push, syncStatus } from './store.js';
 
 // ---------------------------------------------------------------- history
@@ -186,7 +187,7 @@ export async function recapView(view, ctx) {
   view.innerHTML = `
     <div class="page-head">
       <div class="seg" id="pseg" style="justify-self:start"><button data-p="month" class="${st.period === 'month' ? 'on' : ''}" type="button">Month</button><button data-p="year" class="${st.period === 'year' ? 'on' : ''}" type="button">Year</button><button data-p="all" class="${st.period === 'all' ? 'on' : ''}" type="button">All time</button></div>
-      ${st.period === 'year' ? `<a class="btn small primary" href="#/wrapped?year=${st.year}" style="justify-self:start">${st.year} Wrapped ${icon('next')}</a>` : ''}
+      <div class="row" style="gap:8px">${st.period === 'year' ? `<a class="btn small primary" href="#/wrapped?year=${st.year}">${st.year} Wrapped ${icon('next')}</a>` : ''}${t.watches ? '<button class="btn small" id="sharerecap" type="button">Share card</button>' : ''}</div>
       <div class="period">${st.period !== 'all' ? `<button class="btn icon" data-step="-1" type="button" aria-label="Previous">${icon('back')}</button>` : ''}<h1>${esc(r.range.label)}</h1>${st.period !== 'all' ? `<button class="btn icon" data-step="1" type="button" aria-label="Next">${icon('next')}</button>` : ''}</div>
     </div>
     ${!t.watches ? `<div class="empty">No watches logged ${st.period === 'all' ? 'yet' : 'in this period'}.${prev?.totals.watches ? ` ${esc(prevName)} had ${prev.totals.watches}.` : ''}</div>` : `
@@ -216,7 +217,31 @@ export async function recapView(view, ctx) {
     <div class="two-col section">
       <section><h2 style="margin-bottom:14px">Highest rated</h2>${rankTitles(r.highestRated, (x) => `<span class="rating">${x.rating}</span>`)}</section>
       <section><h2>Most watched</h2><p class="tiny" style="margin:4px 0 14px">By time spent</p>${rankTitles(r.mostWatched, (x) => `<span class="badge">${x.media_type === 'tv' ? `${x.count} ep${x.count === 1 ? '' : 's'}` : `${x.count}×`} · ${esc(fmtMins(x.minutes))}</span>`)}</section>
-    </div>`}`;
+    </div>
+    <div id="recapmoods"></div>`}`;
+  // Moods for this period
+  if (t.watches) {
+    api.moods(r.range.start ? { from: r.range.start, to: r.range.end } : {}).then((m) => {
+      const box = $('#recapmoods', view);
+      if (!box || !m.total) return;
+      const max = Math.max(1, ...m.moods.map((x) => x.count));
+      box.innerHTML = `<section class="section"><div class="spread"><h2>Moods</h2><a class="btn small ghost" href="#/moods">All moods ${icon('next')}</a></div>
+        <div class="bars">${m.moods.filter((x) => x.count).sort((a, b) => b.count - a.count).map((x) => `<div class="bar"><span>${x.e} ${esc(x.label)}</span><span class="track"><span class="fill" style="display:block;width:${(x.count / max) * 100}%"></span></span><span class="n">${x.count}</span></div>`).join('')}</div>
+        ${m.moods.find((x) => x.k === 'cry' && x.count) ? `<p class="tiny" style="margin-top:10px">Most tears: ${esc(m.moods.find((x) => x.k === 'cry').top[0].title.name)}</p>` : ''}</section>`;
+    }).catch(() => {});
+    $('#sharerecap', view)?.addEventListener('click', () => {
+      const hours = Math.round(t.minutes / 60);
+      const isMonth = st.period === 'month';
+      shareCard('recap', {
+        kicker: isMonth ? 'My month in film & TV' : st.period === 'year' ? 'My year in film & TV' : 'All my watching',
+        label: isMonth ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][st.month - 1].toUpperCase() : st.period === 'year' ? String(st.year) : 'ALL TIME',
+        sub: `${hours.toLocaleString('en-GB')} hours watched${isMonth ? ` · ${st.year}` : ''}`,
+        stats: [{ k: 'films', v: t.movies.toLocaleString('en-GB') }, { k: 'episodes', v: t.episodes.toLocaleString('en-GB') }, { k: 'day streak', v: String(t.longestStreak) }],
+        posters: r.mostWatched.slice(0, 4),
+        lines: [r.topGenres[0] ? `Top genre: ${r.topGenres[0].name}` : '', r.highestRated[0] ? `Top rated: ${r.highestRated[0].name} (${r.highestRated[0].rating}/10)` : ''].filter(Boolean),
+      }, `recap-${r.range.label.replace(/\W+/g, '-').toLowerCase()}`);
+    });
+  }
   // Tapping a month (Year view) or a day (Month view) lists those watches; a year (All time) opens that year.
   let pickSeq = 0;
   async function showPick(boxId, from, to, title, key, btn) {
@@ -581,7 +606,7 @@ export async function wrappedView(view, ctx) {
   view.innerHTML = `
     <article class="wrapped">
       <div class="row" style="justify-content:space-between"><a class="btn small ghost" href="#/recap">${icon('back')} Recap</a>
-        <div class="row" style="gap:6px"><a class="btn small icon" href="#/wrapped?year=${year - 1}" aria-label="${year - 1}">${icon('back')}</a><a class="btn small icon" href="#/wrapped?year=${year + 1}" aria-label="${year + 1}">${icon('next')}</a></div></div>
+        <div class="row" style="gap:6px"><button class="btn small primary" id="sharewr" type="button">Share card</button><a class="btn small icon" href="#/wrapped?year=${year - 1}" aria-label="${year - 1}">${icon('back')}</a><a class="btn small icon" href="#/wrapped?year=${year + 1}" aria-label="${year + 1}">${icon('next')}</a></div></div>
       <header class="wr-hero">
         <span class="wr-kicker">Your year in film &amp; TV</span>
         <h1>${year}</h1>
@@ -609,4 +634,10 @@ export async function wrappedView(view, ctx) {
       </section>
       <p class="tiny" style="text-align:center;margin:28px 0 0">Films count once; TV counts once per season for people and genres.</p>
     </article>`;
+  $('#sharewr', view)?.addEventListener('click', () => shareCard('recap', {
+    kicker: 'My year in film & TV', label: String(year), sub: `${hours.toLocaleString('en-GB')} hours watched${change != null ? ` · ${change >= 0 ? '+' : '−'}${Math.abs(change)}% on ${year - 1}` : ''}`,
+    stats: [{ k: 'films', v: t.movies.toLocaleString('en-GB') }, { k: 'episodes', v: t.episodes.toLocaleString('en-GB') }, { k: 'titles', v: t.titles.toLocaleString('en-GB') }],
+    posters: [topShow, topFilm, ...r.mostWatched].filter(Boolean).filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i).slice(0, 4),
+    lines: [topShow ? `Show of the year: ${topShow.name}` : '', r.people.actors[0] ? `Most-watched actor: ${r.people.actors[0].name}` : '', r.topGenres[0] ? `Top genre: ${r.topGenres[0].name}` : ''].filter(Boolean),
+  }, `wrapped-${year}`));
 }

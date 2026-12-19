@@ -6,6 +6,12 @@ const small = (image) => image?.medium || image?.original || null;
 const gender = (g) => (g === 'Female' ? 'female' : g === 'Male' ? 'male' : null);
 
 /** TVmaze: free, keyless, TV only. */
+const LANGS = { English: 'en', Japanese: 'ja', Korean: 'ko', Chinese: 'zh', Cantonese: 'cn', Mandarin: 'zh', French: 'fr', German: 'de', Spanish: 'es', Italian: 'it', Swedish: 'sv', Danish: 'da', Norwegian: 'no', Dutch: 'nl', Portuguese: 'pt', Thai: 'th', Hindi: 'hi', Turkish: 'tr', Russian: 'ru', Polish: 'pl', Finnish: 'fi', Icelandic: 'is', Hebrew: 'he', Arabic: 'ar' };
+const originOf = (s) => {
+  const c = s.network?.country?.code || s.webChannel?.country?.code || null;
+  return { countries: c && /^[A-Z]{2}$/.test(c) ? [c] : [], language: LANGS[s.language] || null };
+};
+
 export function tvmazeProvider(opts = {}) {
   const get = (p) => getJson(API + p, opts);
 
@@ -46,11 +52,15 @@ export function tvmazeProvider(opts = {}) {
         ref: `tvmaze:tv:${s.id}`, source: 'tvmaze', source_id: String(s.id), media_type: 'tv',
         name: s.name, year: yearOf(s.premiered), poster: pic(s.image), backdrop: null,
         overview: stripHtml(s.summary), runtime: s.averageRuntime || s.runtime || null,
-        genres: s.genres || [], credits,
+        genres: s.genres || [], credits, ...originOf(s),
         seasons: (s._embedded?.seasons || [])
           .filter((x) => x.number != null)
           .map((x) => ({ number: x.number, name: x.name || `Season ${x.number}`, episode_count: x.episodeOrder || null })),
       };
+    },
+
+    async origin(_mediaType, id) {
+      return originOf(await get(`/shows/${id}`));
     },
 
     async season(id, n) {

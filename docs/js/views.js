@@ -1,13 +1,15 @@
 import { api } from './api.js';
 import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, epLabel, typeLabel, titleHref, personHref, debounce, toast, sheet, today as todayISO, origLine, downloadBackup } from './ui.js';
 import { openLog, openSearch, openListPicker, openCreditsEditor, toggleWatchlist, changed } from './sheets.js';
+import { moodOf } from './logic/fun.js';
+import { announceBadges } from './celebrate.js';
 
 export const stubRow = (w) => `
   <button class="stub" data-watch="${esc(w.id)}" type="button">
     ${poster(w.title)}
     <div><div class="t">${esc(w.title.name)}</div>${origLine(w.title)}
       <div class="sub">${[w.title.media_type === 'tv' && epLabel(w) ? esc(epLabel(w)) + (w.episode_name ? ` · ${esc(w.episode_name)}` : '') : esc([w.title.year, typeLabel(w.title.media_type)].filter(Boolean).join(' · '))].join('')}</div>
-      <div class="row" style="gap:6px;margin-top:6px">${w.is_rewatch ? '<span class="badge rw">Rewatch</span>' : ''}${w.runtime ? `<span class="badge">${esc(fmtMins(w.runtime))}</span>` : ''}${(w.matched_people || []).map((n) => `<span class="badge">with ${esc(n)}</span>`).join('')}${w.notes ? `<span class="badge" title="${esc(w.notes)}">Notes</span>` : ''}</div>
+      <div class="row" style="gap:6px;margin-top:6px">${w.mood && moodOf(w.mood) ? `<span class="badge mood" title="${esc(moodOf(w.mood).label)}">${moodOf(w.mood).e}</span>` : ''}${w.is_rewatch ? '<span class="badge rw">Rewatch</span>' : ''}${w.runtime ? `<span class="badge">${esc(fmtMins(w.runtime))}</span>` : ''}${(w.matched_people || []).map((n) => `<span class="badge">with ${esc(n)}</span>`).join('')}${w.notes ? `<span class="badge" title="${esc(w.notes)}">Notes</span>` : ''}</div>
     </div>
     <div class="when"><b>${esc(fmtDate(w.watched_on, { day: 'numeric' }))}</b><span>${esc(fmtDate(w.watched_on, w.watched_on.slice(0, 4) === String(new Date().getFullYear()) ? { month: 'short' } : { month: 'short', year: 'numeric' }))}${w.watched_time ? `<br>${esc(w.watched_time)}` : ''}</span>${w.rating ? `<span class="rating">${w.rating}</span>` : ''}</div>
   </button>`;
@@ -70,6 +72,7 @@ export async function homeView(view, ctx) {
     </div>` : ''}
     ${backupDue(d, empty) ? `<div class="notice" id="bkp"><div><strong>Back up your journal</strong><div class="tiny">${d.lastExportAt ? `Last backup ${esc(fmtDate(d.lastExportAt.slice(0, 10)))}` : 'You haven’t saved a backup yet'} · ${d.totalWatches.toLocaleString('en-GB')} watches</div></div>
       <div class="row" style="gap:6px"><button class="btn small primary" data-backup type="button">${icon('down')} Save backup</button><button class="btn small ghost" data-snooze type="button">Later</button></div></div>` : ''}
+    ${empty ? '' : '<section class="home-fun" id="homefun"></section>'}
     <section class="section" id="upnext" ${empty ? 'hidden' : ''}><div class="spread"><h2>Up next to watch</h2></div><div class="strip un-strip"><div class="loading" style="grid-column:1/-1">Checking your shows for new episodes…</div></div></section>
     <section class="section" id="sched" hidden><div class="spread"><div><h2>Upcoming schedule</h2><span class="tiny" id="schedrange"></span></div>
       <div class="row" style="gap:6px"><button class="btn small icon" id="schedprev" type="button" aria-label="Earlier days">${icon('back')}</button><button class="btn small icon" id="schednext" type="button" aria-label="Later days">${icon('next')}</button><button id="schedmore" type="button" hidden></button></div></div>
@@ -80,6 +83,20 @@ export async function homeView(view, ctx) {
       ${wlItems.length ? `<div class="strip">${wlItems.map((i) => titleCard(i.title, `<button class="btn small" data-logtitle="${esc(i.title.id)}" type="button" style="margin-top:6px">${icon('check')} Log</button>`)).join('')}</div>`
         : '<div class="empty">Nothing saved yet. Use the bookmark on any title or filmography to save it here.</div>'}
     </section>`;
+
+  // ---- Fun: this month's challenges, a quick pick, and new badges
+  (async () => {
+    const box = $('#homefun', view);
+    if (!box) return;
+    try {
+      const ch = await api.challenges();
+      if (!view.isConnected) return;
+      const done = ch.challenges.filter((c) => c.done).length;
+      box.innerHTML = `<a class="hf-card" href="#/challenges"><span class="hf-e">🏆</span><div><strong>${done === 3 ? 'All challenges done!' : `${done} of 3 challenges done`}</strong><div class="tiny">${esc(ch.challenges.find((c) => !c.done)?.text || 'See you next month')}</div></div><span class="hf-dots">${ch.challenges.map((c) => `<i class="${c.done ? 'on' : ''}"></i>`).join('')}</span></a>
+        <a class="hf-card" href="#/pick"><span class="hf-e">🎲</span><div><strong>What should I watch?</strong><div class="tiny">Spin your watchlist</div></div></a>`;
+      announceBadges();
+    } catch { box.remove(); }
+  })();
 
   // ---- At a glance (14 / 30 days)
   const dayDetail = (x) => {

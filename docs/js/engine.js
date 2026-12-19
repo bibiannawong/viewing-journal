@@ -8,6 +8,7 @@ import { tmdbProxyFetch } from './catalog/proxy.js';
 import { computeRecap } from './logic/recap.js';
 import { parseImportText } from './logic/importer.js';
 import { computeTracking, computeGlance } from './logic/tracking.js';
+import { computeBadges, computeRewatches, computeCountries, computeTaste, computeMoods, monthChallenges, pickFilter, MOOD_KEYS } from './logic/fun.js';
 
 const ROLES = ['cast', 'director', 'writer', 'creator'];
 const WATCHLIST_ID = 'watchlist';
@@ -66,6 +67,7 @@ function titleOut(t) {
     media_type: t.media_type, name: t.name, year: t.year ?? null, poster_url: t.poster_url || null, backdrop_url: t.backdrop_url || null,
     overview: t.overview || null, runtime: t.runtime ?? null, genres: t.genres || [], credits: t.credits || [],
     original_name: t.original_name || null, hide_upnext: !!t.hide_upnext,
+    countries: Array.isArray(t.countries) ? t.countries : null, language: t.language || null,
   };
 }
 
@@ -99,7 +101,7 @@ function watchOut(w) {
   return {
     id: w.id, title_id: w.title_id, season: w.season ?? null, episode: w.episode ?? null, episode_name: w.episode_name || null,
     watched_on: w.watched_on, watched_time: w.watched_time || null, runtime: w.runtime ?? null, rating: w.rating ?? null,
-    notes: w.notes || null, is_rewatch: !!w.is_rewatch, created_at: w.created_at, updated_at: w.updated_at,
+    notes: w.notes || null, is_rewatch: !!w.is_rewatch, mood: w.mood || null, created_at: w.created_at, updated_at: w.updated_at,
   };
 }
 
@@ -120,6 +122,8 @@ function newTitleRecord(d) {
     genres: (d.genres || []).map(String).slice(0, 20), credits: cleanCredits(d.credits || []),
     original_name: d.source === 'tmdb' ? optText(d.original_name, 300) ?? '' : optText(d.original_name, 300),
     hide_upnext: false,
+    countries: Array.isArray(d.countries) ? d.countries.filter((c) => /^[A-Z]{2}$/.test(c)).slice(0, 6) : null,
+    language: typeof d.language === 'string' && /^[a-z]{2,3}$/.test(d.language) ? d.language : null,
   };
 }
 
@@ -185,6 +189,10 @@ function watchFields(body, partial = false) {
   if ('rating' in body) out.rating = optInt(body.rating, 1, 10, 'rating');
   if ('notes' in body) out.notes = optText(body.notes, 10000);
   if ('is_rewatch' in body && body.is_rewatch !== null && body.is_rewatch !== undefined) out.is_rewatch = !!body.is_rewatch;
+  if ('mood' in body) {
+    if (body.mood && !MOOD_KEYS.includes(body.mood)) throw bad('Unknown mood');
+    out.mood = body.mood || null;
+  }
   return out;
 }
 
@@ -194,7 +202,7 @@ function newWatchRecord(title, f, extra = []) {
   return {
     id: store.newId(), title_id: title.id, season: f.season ?? null, episode: f.episode ?? null, episode_name: f.episode_name ?? null,
     watched_on: f.watched_on, watched_time: f.watched_time ?? null, runtime, rating: f.rating ?? null, notes: f.notes ?? null,
-    is_rewatch: rewatch, time_estimated: !!f.time_estimated,
+    is_rewatch: rewatch, time_estimated: !!f.time_estimated, mood: f.mood ?? null,
   };
 }
 
@@ -242,6 +250,7 @@ function allWatchesForStats() {
     for (const t of store.all('Titles')) {
       titles.set(t.id, {
         id: t.id, name: t.name, media_type: t.media_type, poster_url: t.poster_url || null, year: t.year ?? null, genres: t.genres || [],
+        countries: Array.isArray(t.countries) ? t.countries : null, language: t.language || null, original_name: t.original_name || null, source: t.source, ref: refOf(t),
         credits: (t.credits || []).filter((c) => c.role !== 'cast' || (c.order ?? 99) < 8)
           .map((c) => ({ key: c.key, name: c.name, role: c.role, gender: c.gender, photo: c.photo, order: c.order })),
       });
@@ -252,7 +261,7 @@ function allWatchesForStats() {
       if (!title) continue;
       const t = store.byId('Titles', w.title_id);
       out.push({ id: w.id, watched_on: w.watched_on, watched_time: w.watched_time || null, rating: w.rating ?? null, is_rewatch: !!w.is_rewatch,
-        season: w.season ?? null, episode: w.episode ?? null, time_estimated: !!w.time_estimated, runtime: w.runtime ?? t.runtime ?? 0, title });
+        season: w.season ?? null, episode: w.episode ?? null, time_estimated: !!w.time_estimated, runtime: w.runtime ?? t.runtime ?? 0, mood: w.mood || null, title });
     }
     return out;
   });
@@ -501,6 +510,39 @@ async function tracking(today) {
   return value;
 }
 
+// ---------------------------------------------------------------- fun helpers
+function originsTodo() {
+  return store.rows('Titles').filter((t) => (t.source === 'tmdb' || t.source === 'tvmaze') && !Array.isArray(t.countries));
+}
+function watchlistIds() {
+  return new Set((index().itemsByList.get(WATCHLIST_ID) || []).map((i) => i.title_id));
+}
+/** Every month's challenges from your first watch until now (for the Challenger badge and history). */
+function challengeHistory() {
+  return memoIdx('challenges', () => {
+    const rows = allWatchesForStats();
+    if (!rows.length) return [];
+    const first = rows.reduce((m, w) => (w.watched_on < m ? w.watched_on : m), '9999');
+    const now = localToday().slice(0, 7);
+    const swaps = settingGet('challenge_swaps') || {};
+    const wl = watchlistIds();
+    const out = [];
+    let [y, m] = first.slice(0, 7).split('-').map(Number);
+    while (`${y}-${String(m).padStart(2, '0')}` <= now) {
+      const ym = `${y}-${String(m).padStart(2, '0')}`;
+      const r = monthChallenges(rows, ym, { swapped: swaps[ym] || [], watchlistIds: wl });
+      r.challenges.forEach((c) => out.push({ ym, ...c }));
+      m++; if (m > 12) { m = 1; y++; }
+    }
+    return out;
+  });
+}
+function summariseHistory(hist) {
+  const by = new Map();
+  for (const c of hist) { const x = by.get(c.ym) || { ym: c.ym, done: 0, total: 0, icons: [] }; x.total++; if (c.done) { x.done++; x.icons.push(c.icon); } by.set(c.ym, x); }
+  return [...by.values()].sort((a, b) => (a.ym < b.ym ? 1 : -1));
+}
+
 // ---------------------------------------------------------------- the API the screens use
 const settingGet = (k) => store.byId('Settings', k)?.value ?? null;
 
@@ -705,6 +747,87 @@ export const api = {
     const all = allWatchesForStats();
     const years = [...new Set(all.map((w) => +w.watched_on.slice(0, 4)))].sort();
     return { ...computeRecap(all, { period, year, month }), years };
+  },
+
+  // Fun
+  setting: async (k) => settingGet(k),
+  setSetting: async (k, value) => { await store.put('Settings', { id: String(k), value }); return { ok: true }; },
+  badges: async () => {
+    const all = allWatchesForStats();
+    const r = memoIdx('badges', () => computeBadges(all, { challengeDates: challengeHistory().filter((c) => c.done).map((c) => c.doneOn) }));
+    let seen = settingGet('badges_seen');
+    if (!Array.isArray(seen)) { seen = r.earned.map((e) => e.id); await store.put('Settings', { id: 'badges_seen', value: seen }); }
+    const seenSet = new Set(seen);
+    return { ...r, fresh: r.earned.filter((e) => !seenSet.has(e.id)) };
+  },
+  markBadgesSeen: async () => {
+    const r = memoIdx('badges', () => computeBadges(allWatchesForStats(), { challengeDates: challengeHistory().filter((c) => c.done).map((c) => c.doneOn) }));
+    await store.put('Settings', { id: 'badges_seen', value: r.earned.map((e) => e.id) });
+    return { ok: true };
+  },
+  rewatches: async () => memoIdx('rewatches', () => computeRewatches(allWatchesForStats())),
+  countries: async () => {
+    const r = memoIdx('countries', () => computeCountries(allWatchesForStats()));
+    return { ...r, pending: originsTodo().length };
+  },
+  taste: async () => ({ ...memoIdx('taste', () => computeTaste(allWatchesForStats())), pending: originsTodo().length }),
+  moods: async (q = {}) => {
+    let rows = allWatchesForStats();
+    if (q.from) rows = rows.filter((w) => w.watched_on >= q.from);
+    if (q.to) rows = rows.filter((w) => w.watched_on <= q.to);
+    return computeMoods(rows);
+  },
+  challenges: async (ym) => {
+    ym = /^\d{4}-\d{2}$/.test(ym || '') ? ym : localToday().slice(0, 7);
+    const swaps = settingGet('challenge_swaps') || {};
+    const cur = monthChallenges(allWatchesForStats(), ym, { swapped: swaps[ym] || [], watchlistIds: watchlistIds() });
+    const hist = challengeHistory();
+    return { ...cur, history: summariseHistory(hist), totalDone: hist.filter((c) => c.done).length, isCurrent: ym === localToday().slice(0, 7) };
+  },
+  swapChallenge: async (ym, id) => {
+    if (ym !== localToday().slice(0, 7)) throw bad('Only this month’s challenges can be swapped');
+    const swaps = { ...(settingGet('challenge_swaps') || {}) };
+    swaps[ym] = [...new Set([...(swaps[ym] || []), id])];
+    await store.put('Settings', { id: 'challenge_swaps', value: swaps });
+    return { ok: true };
+  },
+  /** Candidates for "What should I watch?": watchlist, shows you're behind on, and old favourites. */
+  pickPool: async ({ source = 'watchlist', listId = null } = {}) => {
+    const ix = index();
+    const filmMins = (t) => t.runtime || null;
+    if (source === 'behind') {
+      const tr = await tracking(localToday());
+      return { items: tr.upNext.map((u) => ({ title: u.title, minutes: u.next.runtime || u.title.runtime || null, note: `${u.next.season}x${String(u.next.episode).padStart(2, '0')}${u.next.name ? ' – ' + u.next.name : ''} · ${u.behind} behind`, next: u.next })) };
+    }
+    if (source === 'favourites') {
+      const yearAgo = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toISOString().slice(0, 10); })();
+      const items = [];
+      for (const t of store.all('Titles')) {
+        const ws = ix.watchesByTitle.get(t.id) || [];
+        const best = Math.max(0, ...ws.map((w) => w.rating || 0));
+        const last = ws.reduce((m, w) => (w.watched_on > m ? w.watched_on : m), '');
+        if (best >= 8 && last && last < yearAgo) items.push({ title: titleOut(t), minutes: t.media_type === 'movie' ? filmMins(t) : t.runtime || null, note: `You gave it ${best}/10 · last watched ${last.slice(0, 4)}` });
+      }
+      return { items };
+    }
+    const id = source === 'list' && listId ? listId : WATCHLIST_ID;
+    const items = (ix.itemsByList.get(id) || []).map((i) => store.byId('Titles', i.title_id)).filter(Boolean)
+      .map((t) => ({ title: titleOut(t), minutes: t.media_type === 'movie' ? filmMins(t) : t.runtime || null, note: (ix.watchesByTitle.get(t.id) || []).length ? 'Started' : 'Not watched yet' }));
+    return { items };
+  },
+  pickFilter: (items, f) => pickFilter(items, f),
+  /** Fills in country and language for titles saved before they were recorded. */
+  fillOrigins: async (limit = 120) => {
+    const todo = originsTodo().slice(0, Math.min(limit, 400));
+    const cat = getCatalog();
+    const changes = [];
+    await mapLimit(todo, 40, async (t) => {
+      let o = null;
+      try { o = await cat.origin(refOf(t)); } catch (e) { if (e.status !== 404) return; }
+      changes.push({ table: 'Titles', record: { ...t, countries: o?.countries || [], language: o?.language || t.language || null } });
+    });
+    await store.write(changes);
+    return { checked: todo.length, saved: changes.length, remaining: originsTodo().length };
   },
 
   // Backups and imports

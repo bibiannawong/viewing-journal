@@ -18,8 +18,8 @@
  * Every reply:    {"ok": true, "data": ...}  or  {"ok": false, "error": {code, message}}
  */
 
-var APP_VERSION = '2.0.0';
-var SCHEMA_VERSION = 1;
+var APP_VERSION = '2.1.0';
+var SCHEMA_VERSION = 2;
 var TZ = 'Europe/London';
 
 // ---------------------------------------------------------------------------
@@ -33,12 +33,13 @@ var TABLES = {
   Titles: { sync: true, cols: [
     ['source', 'str'], ['source_id', 'str'], ['media_type', 'str'], ['name', 'str'], ['original_name', 'str'],
     ['year', 'int'], ['poster_url', 'str'], ['backdrop_url', 'str'], ['overview', 'str'], ['runtime', 'int'],
-    ['genres', 'json'], ['credits', 'json'], ['hide_upnext', 'bool']
+    ['genres', 'json'], ['credits', 'json'], ['hide_upnext', 'bool'],
+    ['countries', 'json'], ['language', 'str']
   ]},
   Watches: { sync: true, cols: [
     ['title_id', 'str'], ['watched_on', 'date'], ['watched_time', 'time'], ['season', 'int'], ['episode', 'int'],
     ['episode_name', 'str'], ['runtime', 'int'], ['rating', 'int'], ['notes', 'str'], ['is_rewatch', 'bool'],
-    ['time_estimated', 'bool']
+    ['time_estimated', 'bool'], ['mood', 'str']
   ]},
   Lists: { sync: true, cols: [['name', 'str'], ['is_watchlist', 'bool']] },
   ListItems: { sync: true, cols: [['list_id', 'str'], ['title_id', 'str'], ['added_at', 'ts']] },

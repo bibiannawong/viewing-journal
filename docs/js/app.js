@@ -5,6 +5,7 @@ import { $, $$, esc, closeAllSheets, toast } from './ui.js';
 import { openSearch } from './sheets.js';
 import { homeView, searchView, titleView, personView } from './views.js';
 import { historyView, listsView, listView, recapView, dataView, authView, wrappedView } from './views2.js';
+import { funView, pickView, badgesView, challengesView, rewatchesView, mapView, tasteView, moodsView } from './views3.js';
 import { APP_VERSION } from './config.js';
 
 const ctx = { user: null, catalog: null, watchlistId: null, query: {} };
@@ -21,6 +22,14 @@ const routes = [
   [/^\/recap$/, 'recap', (v) => recapView(v, ctx)],
   [/^\/wrapped$/, 'recap', (v) => wrappedView(v, ctx)],
   [/^\/data$/, 'data', (v) => dataView(v, ctx)],
+  [/^\/fun$/, 'fun', (v) => funView(v, ctx)],
+  [/^\/pick$/, 'fun', (v) => pickView(v, ctx)],
+  [/^\/badges$/, 'fun', (v) => badgesView(v, ctx)],
+  [/^\/challenges$/, 'fun', (v) => challengesView(v, ctx)],
+  [/^\/rewatches$/, 'fun', (v) => rewatchesView(v, ctx)],
+  [/^\/map$/, 'fun', (v) => mapView(v, ctx)],
+  [/^\/taste$/, 'fun', (v) => tasteView(v, ctx)],
+  [/^\/moods$/, 'fun', (v) => moodsView(v, ctx)],
 ];
 
 let renderSeq = 0;

@@ -70,6 +70,14 @@ export function createCatalog({ tmdbKey, tmdbOpts, providers } = {}) {
       return memo(`ep|${ref}|${fromSeason}`, 3 * 3600e3, () => pick(source).episodes(id, { fromSeason, title: () => this.title(ref) }));
     },
 
+    /** {countries, language} for a title, or null when the catalogue can't say. */
+    async origin(ref) {
+      const { source, media_type, id } = parseRef(ref);
+      const prov = p[source];
+      if (!prov?.origin) return null;
+      return memo(`or|${ref}`, 24 * 3600e3, () => prov.origin(media_type, id));
+    },
+
     async providers(ref) {
       const { source, media_type, id } = parseRef(ref);
       const prov = p[source];

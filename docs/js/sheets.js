@@ -1,5 +1,8 @@
 import { api } from './api.js';
 import { esc, $, $$, sheet, toast, poster, avatar, icon, today, shiftDay, nowTime, fmtMins, typeLabel, debounce, confirmSheet, initials, origLine } from './ui.js';
+import { MOODS } from './logic/fun.js';
+import { announceBadges } from './celebrate.js';
+import { shareCard } from './share.js';
 
 export const changed = () => window.dispatchEvent(new CustomEvent('vj:changed'));
 
@@ -97,6 +100,7 @@ export async function openLog(opts) {
     runtime: watch?.runtime ?? opts.preset?.runtime ?? title.runtime ?? null,
     runtimeTouched: editing,
     notes: watch?.notes || '',
+    mood: watch?.mood || null,
     rewatch: watch?.is_rewatch ?? opts.preset?.rewatch ?? null,
     rewatchTouched: editing || opts.preset?.rewatch != null,
   };
@@ -152,12 +156,14 @@ export async function openLog(opts) {
       </div>
       <div class="stack" style="gap:8px"><div class="spread"><span style="font-size:14px;font-weight:600;color:var(--muted)">Your rating</span><span class="tiny" id="rlabel"></span></div>
         <div class="ratings" id="ratings">${Array.from({ length: 10 }, (_, i) => `<button type="button" data-r="${i + 1}" aria-label="${i + 1} out of 10">${i + 1}</button>`).join('')}</div></div>
+      <div class="stack" style="gap:8px"><div class="spread"><span style="font-size:14px;font-weight:600;color:var(--muted)">How did it make you feel?</span><span class="tiny" id="mlabel"></span></div>
+        <div class="moods" id="moods">${MOODS.map((m) => `<button type="button" data-mood="${m.k}" aria-label="${esc(m.label)}" title="${esc(m.label)}">${m.e}</button>`).join('')}</div></div>
       <div class="two"><label class="f">Runtime (minutes)<input type="number" id="runtime" min="0" max="2000" inputmode="numeric" value="${esc(st.runtime ?? '')}"></label>
         <label class="toggle" style="align-self:end"><input type="checkbox" id="rewatch" ${st.rewatch ? 'checked' : ''}> Rewatch</label></div>
       <label class="f">Private notes<textarea id="notes" placeholder="Where, who with, what stayed with you…">${esc(st.notes)}</textarea></label>
       <div class="row">
         <button class="btn primary" type="submit" style="flex:1;justify-content:center">${editing ? 'Save changes' : 'Log watch'}</button>
-        ${editing ? `<button class="btn" data-rewatch type="button">Log rewatch</button><button class="btn danger icon" data-del type="button" aria-label="Delete watch">${icon('trash')}</button>` : ''}
+        ${editing ? `<button class="btn icon" data-sharewatch type="button" aria-label="Share as a picture" title="Share as a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg></button><button class="btn" data-rewatch type="button">Log rewatch</button><button class="btn danger icon" data-del type="button" aria-label="Delete watch">${icon('trash')}</button>` : ''}
       </div>
     </form>`);
 
@@ -167,6 +173,12 @@ export async function openLog(opts) {
     $('#rlabel', el).textContent = st.rating ? `${st.rating}/10 · tap again to clear` : 'Optional';
   };
   paintRating();
+  const paintMood = () => {
+    $$('#moods button', el).forEach((b) => b.classList.toggle('on', b.dataset.mood === st.mood));
+    const m = MOODS.find((x) => x.k === st.mood);
+    $('#mlabel', el).textContent = m ? `${m.label} · tap again to clear` : 'Optional';
+  };
+  paintMood();
 
   async function loadEpisodes() {
     const sel = $('#episode', el);
@@ -205,12 +217,20 @@ export async function openLog(opts) {
   el.addEventListener('click', async (e) => {
     const r = e.target.closest('[data-r]');
     if (r) { st.rating = st.rating === +r.dataset.r ? null : +r.dataset.r; paintRating(); return; }
+    const md = e.target.closest('[data-mood]');
+    if (md) { st.mood = st.mood === md.dataset.mood ? null : md.dataset.mood; paintMood(); return; }
     const day = e.target.closest('[data-day]');
     if (day) { $('#date', el).value = shiftDay(today(), +day.dataset.day); return; }
     if (e.target.closest('[data-now]')) { $('#time', el).value = nowTime(); $('#date', el).value = today(); return; }
     if (e.target.closest('[data-del]')) {
       if (!(await confirmSheet('Delete this watch?'))) return;
       try { await api.delWatch(watch.id); s.close(); toast('Watch deleted'); changed(); } catch (err) { toast(err.message, { bad: true }); }
+      return;
+    }
+    if (e.target.closest('[data-sharewatch]')) {
+      const ep = watch.episode != null ? `S${watch.season} E${watch.episode}${watch.episode_name ? ` · ${watch.episode_name}` : ''}` : [d.year, typeLabel(d.media_type || title.media_type)].filter(Boolean).join(' · ');
+      shareCard('watch', { title: { ...title, ...d, poster_url: d.poster_url || d.poster || title.poster_url }, sub: ep, rating: st.rating, mood: MOODS.find((m) => m.k === st.mood) || null,
+        date: new Date(watch.watched_on + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), kicker: watch.is_rewatch ? 'Rewatched' : 'Watched' }, 'watch');
       return;
     }
     if (e.target.closest('[data-rewatch]')) {
@@ -224,7 +244,7 @@ export async function openLog(opts) {
     if (!seasons.length && isTV) { st.season = num('#season'); st.episode = num('#episode'); }
     const body = {
       watched_on: $('#date', el).value, watched_time: $('#time', el).value || null, rating: st.rating,
-      runtime: num('#runtime'), notes: $('#notes', el).value.trim() || null, is_rewatch: $('#rewatch', el).checked,
+      runtime: num('#runtime'), notes: $('#notes', el).value.trim() || null, is_rewatch: $('#rewatch', el).checked, mood: st.mood,
       season: isTV ? st.season : null, episode: isTV ? st.episode : null, episode_name: isTV ? st.episode_name : null,
     };
     const btn = e.submitter; if (btn) btn.disabled = true;
@@ -240,6 +260,7 @@ export async function openLog(opts) {
       }
       s.close();
       changed();
+      if (!editing || body.rating || body.mood) setTimeout(announceBadges, 900);
     } catch (err) { toast(err.message, { bad: true }); if (btn) btn.disabled = false; }
   });
 }

@@ -1,12 +1,12 @@
 // Viewing Journal service worker: keeps the app's own files on the device so it
 // opens instantly and offline. Your data lives in IndexedDB, not here.
-const VERSION = 'vj-2.0.1';
+const VERSION = 'vj-2.1.0';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/api.js', 'js/config.js', 'js/remote.js', 'js/store.js', 'js/engine.js',
-  'js/ui.js', 'js/views.js', 'js/views2.js', 'js/sheets.js', 'js/trakt.js',
+  'js/ui.js', 'js/views.js', 'js/views2.js', 'js/views3.js', 'js/sheets.js', 'js/trakt.js', 'js/share.js', 'js/celebrate.js', 'data/world.json',
   'js/catalog/index.js', 'js/catalog/util.js', 'js/catalog/proxy.js', 'js/catalog/tmdb.js', 'js/catalog/tvmaze.js', 'js/catalog/wikidata.js',
-  'js/logic/recap.js', 'js/logic/tracking.js', 'js/logic/importer.js',
+  'js/logic/recap.js', 'js/logic/tracking.js', 'js/logic/importer.js', 'js/logic/fun.js',
 ];
 
 self.addEventListener('install', (e) => {

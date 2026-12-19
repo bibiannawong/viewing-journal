@@ -5,6 +5,12 @@ const IMG = 'https://image.tmdb.org/t/p/';
 const img = (p, size) => (p ? `${IMG}${size}${p}` : null);
 const gender = (g) => (g === 1 ? 'female' : g === 2 ? 'male' : null);
 /** The original-language title, only when it differs from the (English) one shown. */
+/** Country codes (ISO 3166-1 alpha-2), main one first, and the original language. */
+const originOf = (d) => {
+  const c = [...(d.origin_country || []), ...(d.production_countries || []).map((x) => x.iso_3166_1)]
+    .filter((x) => /^[A-Z]{2}$/.test(x || ''));
+  return { countries: [...new Set(c)].slice(0, 6), language: /^[a-z]{2,3}$/.test(d.original_language || '') ? d.original_language : null };
+};
 const original = (r) => {
   const o = r.original_title || r.original_name;
   const n = r.title || r.name;
@@ -57,7 +63,7 @@ export function tmdbProvider(credential, opts = {}) {
           name: d.title, original_name: original(d), year: yearOf(d.release_date), poster: img(d.poster_path, 'w500'),
           backdrop: img(d.backdrop_path, 'w1280'), overview: d.overview || '',
           runtime: d.runtime || null, genres: (d.genres || []).map((g) => g.name),
-          credits: credits(d.credits), seasons: [],
+          credits: credits(d.credits), seasons: [], ...originOf(d),
         };
       }
       const d = await get(`/tv/${id}`, { append_to_response: 'credits,aggregate_credits' });
@@ -71,11 +77,17 @@ export function tmdbProvider(credential, opts = {}) {
         backdrop: img(d.backdrop_path, 'w1280'), overview: d.overview || '',
         runtime: (d.episode_run_time || [])[0] || d.last_episode_to_air?.runtime || null,
         genres: (d.genres || []).map((g) => g.name),
-        credits: c,
+        credits: c, ...originOf(d),
         seasons: (d.seasons || [])
           .filter((s) => s.episode_count > 0)
           .map((s) => ({ number: s.season_number, name: s.name, episode_count: s.episode_count })),
       };
+    },
+
+    /** Just country and language (a light request, for filling in older titles). */
+    async origin(mediaType, id) {
+      const d = await get(`/${mediaType === 'tv' ? 'tv' : 'movie'}/${id}`);
+      return originOf(d);
     },
 
     async season(id, n) {

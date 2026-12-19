@@ -17,7 +17,7 @@ const MOVIES = {
   438631: { title: 'Dune', release_date: '2021-09-15', runtime: 155, genres: ['Science Fiction'],
     cast: [cast(1190668, 'Paul Atreides', 0)], crew: [{ id: 137427, name: 'Denis Villeneuve', job: 'Director', department: 'Directing', gender: 2 }] },
   329865: { title: 'Arrival', release_date: '2016-11-10', runtime: 116, genres: ['Drama', 'Science Fiction'], cast: [], crew: [{ id: 137427, name: 'Denis Villeneuve', job: 'Director', department: 'Directing', gender: 2 }] },
-  11647: { title: 'Infernal Affairs', original_title: '無間道', release_date: '2002-12-12', runtime: 101, genres: ['Crime', 'Thriller'], cast: [cast(1100, 'Chan Wing-yan', 0)], crew: [] },
+  11647: { title: 'Infernal Affairs', original_title: '無間道', country: 'HK', lang: 'cn', release_date: '2002-12-12', runtime: 101, genres: ['Crime', 'Thriller'], cast: [cast(1100, 'Chan Wing-yan', 0)], crew: [] },
 };
 // Severance: season 2 has aired, season 3 is airing now (weekly, around today).
 const TV = {
@@ -44,13 +44,14 @@ export function fakeTmdb() {
     if ((m = /^\/movie\/(\d+)$/.exec(p))) {
       const x = MOVIES[m[1]];
       if (!x) return { status: 404, body: { status_message: 'not found' } };
-      return { status: 200, body: { id: +m[1], title: x.title, original_title: x.original_title || x.title, release_date: x.release_date, poster_path: `/m${m[1]}.jpg`, backdrop_path: `/b${m[1]}.jpg`, overview: `${x.title} overview`, runtime: x.runtime, genres: x.genres.map((name, i) => ({ id: i, name })), credits: { cast: x.cast, crew: x.crew } } };
+      return { status: 200, body: { id: +m[1], title: x.title, original_title: x.original_title || x.title, release_date: x.release_date, poster_path: `/m${m[1]}.jpg`, backdrop_path: `/b${m[1]}.jpg`, overview: `${x.title} overview`, runtime: x.runtime, genres: x.genres.map((name, i) => ({ id: i, name })), credits: { cast: x.cast, crew: x.crew },
+        origin_country: [x.country || 'US'], production_countries: [{ iso_3166_1: x.country || 'US' }], original_language: x.lang || 'en' } };
     }
     if ((m = /^\/tv\/(\d+)$/.exec(p))) {
       const x = TV[m[1]];
       if (!x) return { status: 404, body: {} };
       return { status: 200, body: { id: +m[1], name: x.name, original_name: x.name, first_air_date: x.first_air_date, poster_path: `/t${m[1]}.jpg`, backdrop_path: null, overview: `${x.name} overview`,
-        episode_run_time: [x.runtime], genres: x.genres.map((name, i) => ({ id: i, name })), networks: [{ name: x.network }], created_by: x.creators,
+        episode_run_time: [x.runtime], origin_country: ['US'], original_language: 'en', genres: x.genres.map((name, i) => ({ id: i, name })), networks: [{ name: x.network }], created_by: x.creators,
         credits: { cast: x.cast, crew: [] }, aggregate_credits: { cast: x.cast.map((c) => ({ ...c, roles: [{ character: c.character }] })), crew: [] },
         seasons: Object.entries(x.seasons).map(([n, eps]) => ({ season_number: +n, name: `Season ${n}`, episode_count: eps.length })) } };
     }
