@@ -1,6 +1,6 @@
 // Viewing Journal service worker: keeps the app's own files on the device so it
 // opens instantly and offline. Your data lives in IndexedDB, not here.
-const VERSION = 'vj-2.1.0';
+const VERSION = 'vj-2.1.1';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/api.js', 'js/config.js', 'js/remote.js', 'js/store.js', 'js/engine.js',

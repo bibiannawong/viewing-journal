@@ -109,6 +109,8 @@ async function start() {
   }
   ctx.catalog = (await api.me()).catalog;
   showApp();
+  // One-off clean-up of films and shows mixed up by the old import (runs once, on whichever device opens first).
+  setTimeout(() => api.repairMixups().then((r) => { if (r?.moved) toast(`Fixed ${r.moved} watches that were filed under the wrong film or show`); }).catch(() => {}), 4000);
 }
 
 window.addEventListener('hashchange', () => { closeAllSheets(); render(); });

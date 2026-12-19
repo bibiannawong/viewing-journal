@@ -12,6 +12,7 @@ const PEOPLE = {
 const cast = (id, character, order) => ({ id: +id, name: PEOPLE[id].name, gender: PEOPLE[id].gender, profile_path: `/p${id}.jpg`, character, order });
 
 const MOVIES = {
+  693: { title: 'Meet the Fockers', release_date: '2004-12-22', runtime: 115, genres: ['Comedy'], cast: [], crew: [] },
   693134: { title: 'Dune: Part Two', release_date: '2024-02-27', runtime: 167, genres: ['Science Fiction', 'Adventure'],
     cast: [cast(1190668, 'Paul Atreides', 0), cast(505710, 'Chani', 1)], crew: [{ id: 137427, name: 'Denis Villeneuve', job: 'Director', department: 'Directing', gender: 2 }] },
   438631: { title: 'Dune', release_date: '2021-09-15', runtime: 155, genres: ['Science Fiction'],
@@ -21,6 +22,7 @@ const MOVIES = {
 };
 // Severance: season 2 has aired, season 3 is airing now (weekly, around today).
 const TV = {
+  2288: { name: 'Prison Break', first_air_date: '2005-08-29', runtime: 45, genres: ['Drama'], network: 'FOX', cast: [], creators: [], seasons: { 1: Array.from({ length: 22 }, (_, i) => day(-7000 + i * 7)) } },
   95396: { name: 'Severance', first_air_date: '2022-02-17', runtime: 50, genres: ['Drama', 'Mystery'], network: 'Apple TV+',
     cast: [cast(6542, 'Mark Scout', 0)], creators: [{ id: 77777, name: 'Dan Erickson', gender: 2, profile_path: null }],
     seasons: { 1: Array.from({ length: 9 }, (_, i) => day(-1000 + i * 7)), 2: Array.from({ length: 10 }, (_, i) => day(-300 + i * 7)), 3: Array.from({ length: 8 }, (_, i) => day(-14 + i * 7)) } },

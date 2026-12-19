@@ -543,6 +543,54 @@ function summariseHistory(hist) {
   return [...by.values()].sort((a, b) => (a.ym < b.ym ? 1 : -1));
 }
 
+// ---------------------------------------------------------------- one-off repairs
+// The old server stored titles by TMDB number only, so a film and a show with the same
+// number were merged on the Trakt import (Nov 2026). Checked by hand against her data on 19 Dec 2026.
+const MIXUPS = [
+  // film that wrongly holds a show's episodes  →  the show
+  { from: 'tmdb:movie:2288', to: 'tmdb:tv:2288', episodes: true },     // Closer → Prison Break
+  { from: 'tmdb:movie:6964', to: 'tmdb:tv:6964', episodes: true },     // Something's Gotta Give → Galileo
+  { from: 'tmdb:movie:241259', to: 'tmdb:tv:241259', episodes: true }, // Alice Through the Looking Glass → Baby Reindeer
+  { from: 'tmdb:movie:8358', to: 'tmdb:tv:8358', episodes: true },     // Cast Away → Lie to Me
+  { from: 'tmdb:movie:46705', to: 'tmdb:tv:46705', episodes: true },   // Blue Valentine → Jack Taylor
+  // show that wrongly holds a film's watch (a "whole show" entry from the import)  →  the film
+  { from: 'tmdb:tv:693', to: 'tmdb:movie:693', episodes: false },      // Desperate Housewives → Meet the Fockers
+  { from: 'tmdb:tv:105', to: 'tmdb:movie:105', episodes: false },      // Sex and the City → Back to the Future
+  { from: 'tmdb:tv:688', to: 'tmdb:movie:688', episodes: false },      // The West Wing → The Bridges of Madison County
+  { from: 'tmdb:tv:547', to: 'tmdb:movie:547', episodes: false },      // Medical Investigation → The Horse Whisperer
+  { from: 'tmdb:tv:578', to: 'tmdb:movie:578', episodes: false },      // Numb3rs → Jaws
+  { from: 'tmdb:tv:217', to: 'tmdb:movie:217', episodes: false },      // Inside the Actors Studio → Indiana Jones and the Kingdom of the Crystal Skull
+];
+const IMPORT_CUTOFF = '2026-11-27'; // only entries that came from the import, not ones logged since
+
+async function repairMixups() {
+  if (settingGet('repair_mixups_2026_12')) return null;
+  const ix = index();
+  const pending = { titles: [] };
+  const changes = [];
+  let moved = 0;
+  for (const m of MIXUPS) {
+    const from = ix.byRef.get(m.from);
+    if (!from) continue;
+    const ws = (ix.watchesByTitle.get(from.id) || []).filter((w) => (m.episodes ? w.season != null || w.episode != null
+      : w.season == null && w.episode == null && w.watched_on < IMPORT_CUTOFF));
+    if (!ws.length) continue;
+    const to = await ensureTitle({ ref: m.to }, pending); // needs the catalogue; throws (and retries next time) if offline
+    for (const w of ws) { changes.push({ table: 'Watches', record: { ...w, title_id: to.id, runtime: null } }); moved++; }
+  }
+  // Recompute "rewatch" for the moved watches against everything else on their new title.
+  const all = store.rows('Watches').map((w) => changes.find((c) => c.record.id === w.id)?.record || w);
+  for (const c of changes) {
+    const w = c.record;
+    const earlier = all.some((o) => o.id !== w.id && o.title_id === w.title_id && (o.season ?? null) === (w.season ?? null) && (o.episode ?? null) === (w.episode ?? null)
+      && (o.watched_on < w.watched_on || (o.watched_on === w.watched_on && (o.watched_time || '') < (w.watched_time || ''))));
+    w.is_rewatch = earlier;
+  }
+  await store.write([...pending.titles.map((record) => ({ table: 'Titles', record })), ...changes,
+    { table: 'Settings', record: { id: 'repair_mixups_2026_12', value: { at: nowIso(), moved } } }]);
+  return { moved };
+}
+
 // ---------------------------------------------------------------- the API the screens use
 const settingGet = (k) => store.byId('Settings', k)?.value ?? null;
 
@@ -748,6 +796,8 @@ export const api = {
     const years = [...new Set(all.map((w) => +w.watched_on.slice(0, 4)))].sort();
     return { ...computeRecap(all, { period, year, month }), years };
   },
+
+  repairMixups: () => repairMixups(),
 
   // Fun
   setting: async (k) => settingGet(k),
