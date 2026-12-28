@@ -11,6 +11,9 @@ const originOf = (d) => {
     .filter((x) => /^[A-Z]{2}$/.test(x || ''));
   return { countries: [...new Set(c)].slice(0, 6), language: /^[a-z]{2,3}$/.test(d.original_language || '') ? d.original_language : null };
 };
+/** TMDB's community score out of 10 (one decimal), only once enough people have voted for it to mean something. */
+const score = (r) => (r && r.vote_count >= 5 && r.vote_average > 0
+  ? { tmdb_rating: Math.round(r.vote_average * 10) / 10, tmdb_votes: r.vote_count } : { tmdb_rating: null, tmdb_votes: r?.vote_count || 0 });
 const original = (r) => {
   const o = r.original_title || r.original_name;
   const n = r.title || r.name;
@@ -47,7 +50,7 @@ export function tmdbProvider(credential, opts = {}) {
             ref: `tmdb:${mt}:${r.id}`, source: 'tmdb', media_type: mt,
             name: r.title || r.name, original_name: original(r), year: yearOf(r.release_date || r.first_air_date),
             poster: img(r.poster_path, 'w342'), overview: r.overview || '',
-            popularity: r.popularity || 0,
+            popularity: r.popularity || 0, ...score(r),
           });
         }
       }
@@ -63,7 +66,7 @@ export function tmdbProvider(credential, opts = {}) {
           name: d.title, original_name: original(d), year: yearOf(d.release_date), poster: img(d.poster_path, 'w500'),
           backdrop: img(d.backdrop_path, 'w1280'), overview: d.overview || '',
           runtime: d.runtime || null, genres: (d.genres || []).map((g) => g.name),
-          credits: credits(d.credits), seasons: [], ...originOf(d),
+          credits: credits(d.credits), seasons: [], ...originOf(d), ...score(d),
         };
       }
       const d = await get(`/tv/${id}`, { append_to_response: 'credits,aggregate_credits' });
@@ -77,7 +80,7 @@ export function tmdbProvider(credential, opts = {}) {
         backdrop: img(d.backdrop_path, 'w1280'), overview: d.overview || '',
         runtime: (d.episode_run_time || [])[0] || d.last_episode_to_air?.runtime || null,
         genres: (d.genres || []).map((g) => g.name),
-        credits: c, ...originOf(d),
+        credits: c, ...originOf(d), ...score(d),
         seasons: (d.seasons || [])
           .filter((s) => s.episode_count > 0)
           .map((s) => ({ number: s.season_number, name: s.name, episode_count: s.episode_count })),

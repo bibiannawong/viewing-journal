@@ -38,7 +38,7 @@ export function createCatalog({ tmdbKey, tmdbOpts, providers } = {}) {
     async search(q, type) {
       q = String(q || '').trim();
       if (q.length < 2) return { titles: [], people: [] };
-      if (primary) return memo(`s|${type || ''}|${q.toLowerCase()}`, 3600e3, () => pick(primary).search(q, type));
+      if (primary) return memo(`s2|${type || ''}|${q.toLowerCase()}`, 3600e3, () => pick(primary).search(q, type));
       const jobs = [];
       if (type !== 'movie' && p.tvmaze) jobs.push(p.tvmaze.search(q, 'tv'));
       if (type !== 'tv' && p.wikidata) jobs.push(p.wikidata.search(q, type === 'movie' ? 'movie' : undefined));
@@ -54,7 +54,7 @@ export function createCatalog({ tmdbKey, tmdbOpts, providers } = {}) {
     async title(ref) {
       const { source, media_type, id } = parseRef(ref);
       if (source === 'manual') throw new CatalogError('Manual titles have no catalogue entry', 404);
-      return memo(`t|${ref}`, 6 * 3600e3, () => pick(source).title(media_type, id));
+      return memo(`t2|${ref}`, 6 * 3600e3, () => pick(source).title(media_type, id));
     },
 
     async season(ref, n) {
