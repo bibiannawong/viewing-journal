@@ -24,8 +24,12 @@ export function bindStubs(root, watches) {
   });
 }
 
+const fmtVotes = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}m` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '')}k` : String(n));
+/** "TMDB 7.8" chip; with long, adds the number of votes. */
+export const tmdbScore = (t, long = false) => (t?.tmdb_rating
+  ? `<span class="tmdb-score" title="TMDB users' average from ${esc(Number(t.tmdb_votes).toLocaleString('en-GB'))} votes"><b>TMDB</b> ${esc(t.tmdb_rating.toFixed(1))}${long ? `<span class="votes">/10 · ${esc(fmtVotes(t.tmdb_votes))} votes</span>` : ''}</span>` : '');
 export const titleCard = (t, extra = '') => `
-  <a class="card-title" href="${esc(titleHref(t))}">${poster(t)}<div><div class="name">${esc(t.name)}</div>${origLine(t)}<div class="meta">${esc([t.year, typeLabel(t.media_type)].filter(Boolean).join(' · '))}</div>${extra}</div></a>`;
+  <a class="card-title" href="${esc(titleHref(t))}">${poster(t)}<div><div class="name">${esc(t.name)}</div>${origLine(t)}<div class="meta">${esc([t.year, typeLabel(t.media_type)].filter(Boolean).join(' · '))}${t.tmdb_rating ? ' · ' + tmdbScore(t) : ''}</div>${extra}</div></a>`;
 
 // ---------------------------------------------------------------- home
 const pad2 = (x) => String(x).padStart(2, '0');
@@ -299,7 +303,8 @@ export async function titleView(view, ctx, { ref, savedId }) {
           <h1>${esc(d.name)}</h1>
           ${(details?.original_name || title?.original_name) ? `<p class="orig" lang="${/[\u3040-\u30ff]/.test(details?.original_name || title?.original_name) ? 'ja' : /[\uac00-\ud7af]/.test(details?.original_name || title?.original_name) ? 'ko' : 'zh-Hant'}">${esc(details?.original_name || title?.original_name)}</p>` : ''}
           <div class="facts">${[d.year, typeLabel(d.media_type), d.runtime ? fmtMins(d.runtime) + (d.media_type === 'tv' ? ' / ep' : '') : null, ...(d.genres || []).slice(0, 3)].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
-          ${watches.length ? `<div class="row"><span class="badge ok">${icon('check').replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:3"')} Watched ${watches.length}×</span>${ratings.length ? `<span class="rating">${Math.max(...ratings)}</span><span class="tiny">your best</span>` : ''}</div>` : ''}
+          ${watches.length || details?.tmdb_rating ? `<div class="row">${watches.length ? `<span class="badge ok">${icon('check').replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:3"')} Watched ${watches.length}×</span>${ratings.length ? `<span class="rating">${Math.max(...ratings)}</span><span class="tiny">your best</span>` : ''}` : ''}
+            ${details?.tmdb_rating ? `<a class="tmdb-link" href="https://www.themoviedb.org/${d.media_type === 'tv' ? 'tv' : 'movie'}/${esc(details.source_id)}" target="_blank" rel="noopener">${tmdbScore(details, true)}</a>` : ''}</div>` : ''}
           ${data.catalogError ? `<div class="tiny">Catalogue unavailable right now — showing your saved copy.</div>` : ''}
           <div class="row">
             <button class="btn primary" data-log type="button">${icon('plus')} Log ${watches.length ? 'again' : 'watch'}</button>
