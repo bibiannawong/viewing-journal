@@ -518,3 +518,14 @@ label.f { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var
 @media (max-width: 380px) { .moods { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .share-preview { width: 100%; max-width: 380px; margin: 0 auto; border-radius: 14px; box-shadow: var(--shadow); }
 .ring.full .fg { stroke: var(--good); }
+
+/* TMDB community score, shown beside your own rating */
+.tmdb-score { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; font-weight: 700; color: var(--ink); }
+.tmdb-score b { font-size: 10px; letter-spacing: .06em; padding: 2px 5px; border-radius: 5px; background: #0d253f; color: #90cea1; font-weight: 800; align-self: center; }
+.tmdb-score .votes { font-weight: 400; font-size: 13px; color: var(--muted, #777); }
+.hero-info .tmdb-score { font-size: 17px; }
+.hero-info .tmdb-score b { font-size: 11px; }
+.tmdb-link { text-decoration: none; color: inherit; }
+.tmdb-link:hover .tmdb-score { text-decoration: underline; }
+.card-title .meta .tmdb-score { font-size: inherit; font-weight: 600; }
+.card-title .meta .tmdb-score b { font-size: 9px; padding: 1px 4px; }
