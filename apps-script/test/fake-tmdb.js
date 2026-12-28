@@ -29,6 +29,9 @@ const TV = {
 };
 
 const img = (p) => p;
+// TMDB community scores [vote_average, vote_count]; Meet the Fockers has too few votes to show.
+const VOTES = { 693134: [8.153, 6543], 438631: [7.8, 13210], 11647: [7.9, 2890], 693: [6.3, 3], 95396: [8.4, 2100], 2288: [8.05, 5600] };
+const votes = (id) => (VOTES[id] ? { vote_average: VOTES[id][0], vote_count: VOTES[id][1] } : { vote_average: 0, vote_count: 0 });
 export function fakeTmdb() {
   return (url) => {
     const u = new URL(url);
@@ -38,21 +41,21 @@ export function fakeTmdb() {
     if ((m = /^\/search\/(multi|movie|tv)$/.exec(p))) {
       const q = (u.searchParams.get('query') || '').toLowerCase();
       const results = [];
-      if (m[1] !== 'tv') for (const [id, x] of Object.entries(MOVIES)) if (x.title.toLowerCase().includes(q) || (x.original_title || '').includes(q)) results.push({ media_type: 'movie', id: +id, title: x.title, original_title: x.original_title || x.title, release_date: x.release_date, poster_path: `/m${id}.jpg`, overview: `${x.title} overview`, popularity: 50 });
-      if (m[1] !== 'movie') for (const [id, x] of Object.entries(TV)) if (x.name.toLowerCase().includes(q)) results.push({ media_type: 'tv', id: +id, name: x.name, original_name: x.name, first_air_date: x.first_air_date, poster_path: `/t${id}.jpg`, overview: `${x.name} overview`, popularity: 80 });
+      if (m[1] !== 'tv') for (const [id, x] of Object.entries(MOVIES)) if (x.title.toLowerCase().includes(q) || (x.original_title || '').includes(q)) results.push({ media_type: 'movie', id: +id, title: x.title, original_title: x.original_title || x.title, release_date: x.release_date, poster_path: `/m${id}.jpg`, overview: `${x.title} overview`, popularity: 50, ...votes(id) });
+      if (m[1] !== 'movie') for (const [id, x] of Object.entries(TV)) if (x.name.toLowerCase().includes(q)) results.push({ media_type: 'tv', id: +id, name: x.name, original_name: x.name, first_air_date: x.first_air_date, poster_path: `/t${id}.jpg`, overview: `${x.name} overview`, popularity: 80, ...votes(id) });
       if (m[1] === 'multi') for (const [id, x] of Object.entries(PEOPLE)) if (x.name.toLowerCase().includes(q)) results.push({ media_type: 'person', id: +id, name: x.name, profile_path: `/p${id}.jpg`, popularity: 10, known_for_department: x.dept, known_for: [] });
       return { status: 200, body: { results } };
     }
     if ((m = /^\/movie\/(\d+)$/.exec(p))) {
       const x = MOVIES[m[1]];
       if (!x) return { status: 404, body: { status_message: 'not found' } };
-      return { status: 200, body: { id: +m[1], title: x.title, original_title: x.original_title || x.title, release_date: x.release_date, poster_path: `/m${m[1]}.jpg`, backdrop_path: `/b${m[1]}.jpg`, overview: `${x.title} overview`, runtime: x.runtime, genres: x.genres.map((name, i) => ({ id: i, name })), credits: { cast: x.cast, crew: x.crew },
+      return { status: 200, body: { id: +m[1], title: x.title, original_title: x.original_title || x.title, release_date: x.release_date, poster_path: `/m${m[1]}.jpg`, backdrop_path: `/b${m[1]}.jpg`, overview: `${x.title} overview`, ...votes(m[1]), runtime: x.runtime, genres: x.genres.map((name, i) => ({ id: i, name })), credits: { cast: x.cast, crew: x.crew },
         origin_country: [x.country || 'US'], production_countries: [{ iso_3166_1: x.country || 'US' }], original_language: x.lang || 'en' } };
     }
     if ((m = /^\/tv\/(\d+)$/.exec(p))) {
       const x = TV[m[1]];
       if (!x) return { status: 404, body: {} };
-      return { status: 200, body: { id: +m[1], name: x.name, original_name: x.name, first_air_date: x.first_air_date, poster_path: `/t${m[1]}.jpg`, backdrop_path: null, overview: `${x.name} overview`,
+      return { status: 200, body: { id: +m[1], name: x.name, original_name: x.name, first_air_date: x.first_air_date, poster_path: `/t${m[1]}.jpg`, backdrop_path: null, overview: `${x.name} overview`, ...votes(m[1]),
         episode_run_time: [x.runtime], origin_country: ['US'], original_language: 'en', genres: x.genres.map((name, i) => ({ id: i, name })), networks: [{ name: x.network }], created_by: x.creators,
         credits: { cast: x.cast, crew: [] }, aggregate_credits: { cast: x.cast.map((c) => ({ ...c, roles: [{ character: c.character }] })), crew: [] },
         seasons: Object.entries(x.seasons).map(([n, eps]) => ({ season_number: +n, name: `Season ${n}`, episode_count: eps.length })) } };
