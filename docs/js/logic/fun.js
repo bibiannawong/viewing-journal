@@ -255,18 +255,34 @@ function rng(seed) {
 }
 const TRY_GENRES = ['Documentary', 'Animation', 'Horror', 'Western', 'Music', 'War', 'History', 'Romance', 'Fantasy', 'Science Fiction', 'Mystery', 'Family'];
 
-/** Challenge templates. Each builds itself from what you watched before the month starts. */
-function templates(before, { watchlistIds, start }) {
-  const filmsBefore = before.filter(isFilm);
-  const months = new Set(before.map((w) => w.watched_on.slice(0, 7))).size || 1;
-  const avgFilms = Math.round(filmsBefore.length / months);
-  const seenCountries = new Set(before.map((w) => w.title.countries?.[0]).filter(Boolean));
-  const chinese = before.some((w) => CHINESE.has(w.title.language));
-  const genreCount = new Map();
-  for (const w of filmsBefore) for (const g of w.title.genres || []) genreCount.set(g, (genreCount.get(g) || 0) + 1);
-  const lastByShow = new Map(), seenShows = new Set();
-  for (const w of before) if (!isFilm(w)) { seenShows.add(w.title.id); if ((lastByShow.get(w.title.id) || '') < w.watched_on) lastByShow.set(w.title.id, w.watched_on); }
-  const loved = new Set(before.filter((w) => isFilm(w) && w.rating >= 9).map((w) => w.title.id));
+/** Running totals of everything watched before a month starts. Built once and added to month by month. */
+export function beforeStats() {
+  return { n: 0, films: 0, months: new Set(), countries: new Set(), chinese: false, genreCount: new Map(), lastByShow: new Map(), seenShows: new Set(), loved: new Set() };
+}
+export function addToStats(s, w) {
+  s.n++;
+  s.months.add(w.watched_on.slice(0, 7));
+  const c = w.title.countries?.[0]; if (c) s.countries.add(c);
+  if (!s.chinese && CHINESE.has(w.title.language)) s.chinese = true;
+  if (isFilm(w)) {
+    s.films++;
+    for (const g of w.title.genres || []) s.genreCount.set(g, (s.genreCount.get(g) || 0) + 1);
+    if (w.rating >= 9) s.loved.add(w.title.id);
+  } else {
+    s.seenShows.add(w.title.id);
+    if ((s.lastByShow.get(w.title.id) || '') < w.watched_on) s.lastByShow.set(w.title.id, w.watched_on);
+  }
+}
+
+/** Challenge templates. Each builds itself from what you watched before the month starts (`st`, see beforeStats). */
+function templates(st, { watchlistIds, start }) {
+  const months = st.months.size || 1;
+  const avgFilms = Math.round(st.films / months);
+  const seenCountries = st.countries;
+  const chinese = st.chinese;
+  const genreCount = st.genreCount;
+  const lastByShow = st.lastByShow, seenShows = st.seenShows;
+  const loved = st.loved;
   const filmTarget = Math.max(4, Math.min(30, Math.round(avgFilms * 1.25)));
   const T = [];
   T.push({ id: 'films', icon: '🎬', text: `Watch ${filmTarget} films`, target: filmTarget, count: (m) => m.filter(isFilm).length });
@@ -279,16 +295,16 @@ function templates(before, { watchlistIds, start }) {
     count: (m) => m.filter((w) => { const last = lastByShow.get(w.title.id); return !isFilm(w) && last && toUTC(start) - toUTC(last) > 180 * dayMs; }).length });
   T.push({ id: 'rate', icon: '✍️', text: 'Rate 10 things you watch', target: 10, count: (m) => m.filter((w) => w.rating != null).length });
   T.push({ id: 'long', icon: '⏳', text: 'Watch a film longer than 2½ hours', target: 1, count: (m) => m.filter((w) => isFilm(w) && (w.runtime || 0) >= 150).length });
-  const rare = TRY_GENRES.filter((g) => (genreCount.get(g) || 0) < Math.max(3, filmsBefore.length * 0.03));
+  const rare = TRY_GENRES.filter((g) => (genreCount.get(g) || 0) < Math.max(3, st.films * 0.03));
   if (rare.length) {
-    const g = rare[Math.floor(rng(before.length + 'g')() * rare.length)];
+    const g = rare[Math.floor(rng(st.n + 'g')() * rare.length)];
     T.push({ id: 'genre', icon: '🧭', text: `Try something new: a ${g.toLowerCase()} film`, target: 1, count: (m) => m.filter((w) => isFilm(w) && (w.title.genres || []).includes(g)).length });
   }
   T.push({ id: 'mood', icon: '🎭', text: 'Log a mood on 10 watches', target: 10, count: (m) => m.filter((w) => w.mood).length });
   if (loved.size) T.push({ id: 'favourite', icon: '💖', text: 'Rewatch a film you rated 9 or 10', target: 1, count: (m) => m.filter((w) => isFilm(w) && loved.has(w.title.id)).length });
   T.push({ id: 'newshows', icon: '🌱', text: 'Start 2 shows you’ve never watched', target: 2, count: (m) => new Set(m.filter((w) => !isFilm(w) && !seenShows.has(w.title.id)).map((w) => w.title.id)).size });
   const decs = [1950, 1960, 1970, 1980, 1990];
-  const dec = decs[Math.floor(rng(String(filmsBefore.length) + 'd')() * decs.length)];
+  const dec = decs[Math.floor(rng(String(st.films) + 'd')() * decs.length)];
   T.push({ id: 'decade', icon: '📼', text: `Watch a film from the ${dec}s`, target: 1, count: (m) => m.filter((w) => isFilm(w) && decadeOf(w.title.year) === dec).length });
   T.push({ id: 'double', icon: '🍿', text: 'Have a double feature: 2 films in one day', target: 1, count: (m) => {
     const days = new Map(); m.filter(isFilm).forEach((w) => days.set(w.watched_on, (days.get(w.watched_on) || 0) + 1));
@@ -297,14 +313,40 @@ function templates(before, { watchlistIds, start }) {
   return T;
 }
 
+const monthEnd = (ym) => { const [y, mo] = ym.split('-').map(Number); return `${ym}-${pad(new Date(Date.UTC(y, mo, 0)).getUTCDate())}`; };
+
 /** Three challenges for a month (YYYY-MM), skipping any you swapped away. */
 export function monthChallenges(rows, ym, { swapped = [], watchlistIds = new Set() } = {}) {
-  const start = `${ym}-01`;
-  const [y, mo] = ym.split('-').map(Number);
-  const end = `${ym}-${pad(new Date(Date.UTC(y, mo, 0)).getUTCDate())}`;
-  const before = rows.filter((w) => w.watched_on < start);
+  const start = `${ym}-01`, end = monthEnd(ym);
+  const st = beforeStats();
+  for (const w of rows) if (w.watched_on < start) addToStats(st, w);
   const inMonth = rows.filter((w) => w.watched_on >= start && w.watched_on <= end).sort(chrono);
-  const all = templates(before, { watchlistIds, start });
+  return challengesFrom(st, inMonth, ym, { swapped, watchlistIds });
+}
+
+/**
+ * Every month's challenges from `fromYm` to `toYm`, reading your history once
+ * (the same results as calling monthChallenges for each month, much faster).
+ */
+export function allMonthChallenges(rows, fromYm, toYm, { swapsFor = () => [], watchlistIds = new Set() } = {}) {
+  const sorted = [...rows].sort((a, b) => (a.watched_on < b.watched_on ? -1 : a.watched_on > b.watched_on ? 1 : 0));
+  const st = beforeStats();
+  const out = [];
+  let i = 0;
+  let [y, m] = fromYm.split('-').map(Number);
+  while (`${y}-${pad(m)}` <= toYm) {
+    const ym = `${y}-${pad(m)}`, start = `${ym}-01`, end = monthEnd(ym);
+    while (i < sorted.length && sorted[i].watched_on < start) addToStats(st, sorted[i++]);
+    let j = i; while (j < sorted.length && sorted[j].watched_on <= end) j++;
+    out.push(challengesFrom(st, sorted.slice(i, j).sort(chrono), ym, { swapped: swapsFor(ym), watchlistIds }));
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+function challengesFrom(st, inMonth, ym, { swapped = [], watchlistIds = new Set() } = {}) {
+  const start = `${ym}-01`, end = monthEnd(ym);
+  const all = templates(st, { watchlistIds, start });
   const r = rng(ym);
   const shuffled = all.map((t) => ({ t, k: r() })).sort((a, b) => a.k - b.k).map((x) => x.t);
   const pick = shuffled.filter((t) => !swapped.includes(t.id)).slice(0, 3);
