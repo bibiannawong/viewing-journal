@@ -59,22 +59,28 @@ export function icon(name) {
 }
 
 // ---------- toasts ----------
-export function toast(msg, { bad = false, action, onAction, ms = 4200 } = {}) {
+export function toast(msg, { bad = false, action, onAction, actions = [], ms = 4200 } = {}) {
   const root = $('#toast');
   const el = document.createElement('div');
   el.className = 'toast' + (bad ? ' bad' : '');
   const span = document.createElement('span');
   span.textContent = msg;
   el.append(span);
-  if (action) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = action;
-    b.addEventListener('click', () => { el.remove(); onAction?.(); });
-    el.append(b);
+  const acts = action ? [{ label: action, onAction }, ...actions] : actions;
+  if (acts.length) {
+    const box = document.createElement('span');
+    box.className = 'toast-acts';
+    for (const a of acts) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = a.label;
+      b.addEventListener('click', () => { el.remove(); a.onAction?.(); });
+      box.append(b);
+    }
+    el.append(box);
   }
   root.append(el);
-  setTimeout(() => el.remove(), action ? ms + 3000 : ms);
+  setTimeout(() => el.remove(), acts.length ? ms + 3000 : ms);
 }
 
 // ---------- sheets ----------

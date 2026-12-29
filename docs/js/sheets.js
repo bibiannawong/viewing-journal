@@ -6,7 +6,7 @@ import { shareCard } from './share.js';
 
 export const changed = () => window.dispatchEvent(new CustomEvent('vj:changed'));
 
-const snapshotOf = (d) => d && { name: d.name, media_type: d.media_type, year: d.year, poster: d.poster ?? d.poster_url, runtime: d.runtime, genres: d.genres || [], credits: d.credits || [], overview: d.overview || '' };
+export const snapshotOf = (d) => d && { name: d.name, media_type: d.media_type, year: d.year, poster: d.poster ?? d.poster_url, runtime: d.runtime, genres: d.genres || [], credits: d.credits || [], overview: d.overview || '' };
 
 // ---------------------------------------------------------------- search
 /**
@@ -262,6 +262,20 @@ export async function openLog(opts) {
       changed();
       if (!editing || body.rating || body.mood) setTimeout(announceBadges, 900);
     } catch (err) { toast(err.message, { bad: true }); if (btn) btn.disabled = false; }
+  });
+}
+
+// ---------------------------------------------------------------- quick rating (after a one-tap log)
+export function openQuickRate(watch, label, onSaved) {
+  const s = sheet(`<div class="sheet-head"><h2>Rate ${esc(label)}</h2><button class="btn icon ghost" data-close type="button" aria-label="Close">${icon('close')}</button></div>
+    <div class="rate-grid">${Array.from({ length: 10 }, (_, i) => `<button class="rate-btn" data-r="${i + 1}" type="button">${i + 1}</button>`).join('')}</div>
+    <p class="tiny" style="margin:10px 0 0">For notes, mood or a different date, tap the episode instead.</p>`);
+  s.el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b) return;
+    $$('[data-r]', s.el).forEach((x) => { x.disabled = true; });
+    try { await api.patchWatch(watch.id, { rating: +b.dataset.r }); s.close(); toast(`Rated ${b.dataset.r}/10`); onSaved?.(+b.dataset.r); setTimeout(announceBadges, 900); }
+    catch (err) { toast(err.message, { bad: true }); $$('[data-r]', s.el).forEach((x) => { x.disabled = false; }); }
   });
 }
 

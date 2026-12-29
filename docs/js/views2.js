@@ -4,6 +4,7 @@ import { openLog, openSearch, changed } from './sheets.js';
 import { stubRow, bindStubs, titleCard } from './views.js';
 import { parseTrakt } from './trakt.js';
 import { shareCard } from './share.js';
+import { moodOf } from './logic/fun.js';
 import { onStatus, pull, push, syncStatus } from './store.js';
 
 // ---------------------------------------------------------------- history
@@ -603,6 +604,21 @@ export async function wrappedView(view, ctx) {
   const change = prev ? Math.round(((t.minutes - prev) / prev) * 100) : null;
   const card = (x, extra = '') => (x ? `<a class="wr-feature" href="#/saved/${esc(x.id)}">${poster(x)}<div>${extra}<h3>${esc(x.name)}</h3>${origLine(x)}</div></a>` : '');
   const epText = (w) => (w.season != null && w.episode != null ? ` · S${w.season} E${w.episode}` : '');
+  const x = r.extra || {};
+  const n0 = (n) => Number(n || 0).toLocaleString('en-GB');
+  const hrs = (m) => { const h = m / 60; return h >= 10 ? `${Math.round(h).toLocaleString('en-GB')}h` : `${Math.round(h * 10) / 10}h`; };
+  let regionName = (c) => c;
+  try { const dn = new Intl.DisplayNames(['en-GB'], { type: 'region' }); regionName = (c) => { try { return dn.of(c); } catch { return c; } }; } catch { /* older browsers */ }
+  const hbars = (rows) => { const max = Math.max(1, ...rows.map((q) => q.n)); return `<div class="bars">${rows.map((q) => `<div class="bar"><span>${esc(q.label)}</span><span class="track"><span class="fill" style="display:block;width:${(q.n / max) * 100}%"></span></span><span class="n">${esc(q.v ?? n0(q.n))}</span></div>`).join('')}</div>`; };
+  const cols = (rows, { hi } = {}) => { const max = Math.max(1, ...rows.map((q) => q.n)); return `<div class="wr-cols" style="--n:${rows.length}">${rows.map((q, i) => `<div class="wr-col ${hi === i ? 'hi' : ''}" title="${esc(q.title || '')}"><span class="wr-colbar" style="height:${Math.max(2, (q.n / max) * 100)}%"></span><span class="wr-coll">${esc(q.label)}</span></div>`).join('')}</div>`; };
+  const ranked = (items, meta) => `<ol class="wr-rank">${items.map((it, i) => `<li><a href="#/saved/${esc(it.id)}"><span class="wr-rn">${i + 1}</span>${poster(it)}<span class="wr-rt"><strong>${esc(it.name)}</strong><span class="tiny">${meta(it)}</span></span>${it.rating ? `<span class="rating sm">${it.rating}</span>` : ''}</a></li>`).join('')}</ol>`;
+  const peopleRow = (label, list) => (list?.length ? `<div class="wr-block"><span class="wr-label">${label}</span><div class="wr-ppl">${list.slice(0, 5).map((p, i) => `<a class="wr-p" href="${esc(personHref(p))}">${avatar(p)}<span class="wr-pn">${i + 1}. ${esc(p.name)}</span><span class="tiny">${esc([p.films ? `${p.films} film${p.films === 1 ? '' : 's'}` : '', p.seasons ? `${p.seasons} season${p.seasons === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '))}</span></a>`).join('')}</div></div>` : '');
+  const monthIdx = bm ? bm.i : -1;
+  const hourRows = (r.when.byHour || []).map((h) => ({ label: h.hour % 6 === 0 ? String(h.hour).padStart(2, '0') : '', n: h.count, title: `${String(h.hour).padStart(2, '0')}:00 · ${h.count}` }));
+  const wdRows = (r.when.byWeekday || []).map((d) => ({ label: d.name.slice(0, 3), n: d.count, v: n0(d.count) }));
+  const totalMin = (x.filmMinutes || 0) + (x.tvMinutes || 0);
+  const filmPct = totalMin ? Math.round((x.filmMinutes / totalMin) * 100) : 0;
+  const rec = x.records || {};
   view.innerHTML = `
     <article class="wrapped">
       <div class="row" style="justify-content:space-between"><a class="btn small ghost" href="#/recap">${icon('back')} Recap</a>
@@ -614,14 +630,49 @@ export async function wrappedView(view, ctx) {
       </header>
       <section class="wr-nums">${big(t.movies.toLocaleString('en-GB'), 'films')}${big(t.episodes.toLocaleString('en-GB'), 'episodes')}${big(t.titles.toLocaleString('en-GB'), 'different titles')}${big(t.activeDays, 'days with something on')}${big(t.longestStreak, 'day longest streak')}${big(t.rewatches, 'rewatches')}</section>
       <section class="wr-grid">
+        <div class="wr-block"><span class="wr-label">Month by month</span>${cols((r.breakdown || []).map((b) => ({ label: b.label.slice(0, 1), n: b.minutes, title: `${b.label} · ${hrs(b.minutes)}` })), { hi: monthIdx })}<span class="tiny">Hours watched each month${bm ? ` · busiest: <b>${months[bm.i]}</b> (${esc(hrs(bm.minutes))})` : ''}</span></div>
+        ${totalMin ? `<div class="wr-block"><span class="wr-label">Films vs TV</span><div class="wr-split"><span class="f" style="width:${filmPct}%"></span><span class="t" style="width:${100 - filmPct}%"></span></div>
+          <div class="spread tiny"><span>🎬 Films <b>${esc(hrs(x.filmMinutes))}</b> · ${filmPct}%</span><span>📺 TV <b>${esc(hrs(x.tvMinutes))}</b> · ${100 - filmPct}%</span></div></div>` : ''}
+      </section>
+      <section class="wr-grid">
         ${topShow ? `<div class="wr-block"><span class="wr-label">Your show of the year</span>${card(topShow, `<span class="tiny">${topShow.count} episodes · ${esc(fmtMins(topShow.minutes))}</span>`)}</div>` : ''}
         ${topFilm ? `<div class="wr-block"><span class="wr-label">${topFilm.rating ? 'Your top-rated film' : 'Your most-watched film'}</span>${card(topFilm, topFilm.rating ? `<span class="rating">${topFilm.rating}</span>` : '')}</div>` : ''}
       </section>
-      <section class="wr-block"><span class="wr-label">Most watched</span>
-        <div class="strip">${r.mostWatched.slice(0, 8).map((x) => `<a class="card-title" href="#/saved/${esc(x.id)}">${poster(x)}<div class="name">${esc(x.name)}</div><div class="meta">${esc(fmtMins(x.minutes))}</div></a>`).join('')}</div></section>
-      <section class="wr-people">
-        ${person('Actor', r.people.actors[0])}${person('Actress', r.people.actresses[0])}${person('Director', r.people.directors[0])}${person('Writer', r.people.writers[0])}
+      ${x.topFilms?.length || x.topShows?.length ? `<section class="wr-grid">
+        ${x.topFilms?.length ? `<div class="wr-block"><span class="wr-label">Top 10 films</span>${ranked(x.topFilms, (it) => (it.count > 1 ? `${it.count}× · ` : '') + esc(it.year || ''))}</div>` : ''}
+        ${x.topShows?.length ? `<div class="wr-block"><span class="wr-label">Top 10 shows</span>${ranked(x.topShows, (it) => `${n0(it.count)} episode${it.count === 1 ? '' : 's'} · ${esc(hrs(it.minutes))}`)}</div>` : ''}
+      </section>` : ''}
+      <section class="wr-grid wr-people-grid">
+        ${peopleRow('Actors you watched most', r.people.actors)}${peopleRow('Actresses you watched most', r.people.actresses)}${peopleRow('Directors', r.people.directors)}${peopleRow('Writers &amp; creators', r.people.writers)}
       </section>
+      <section class="wr-grid">
+        <div class="wr-block"><span class="wr-label">Your genres</span>${hbars(r.topGenres.map((g) => ({ label: g.name, n: g.count })))}<span class="tiny">Films, and TV counted once per season</span></div>
+        ${x.ratedCount ? `<div class="wr-block"><span class="wr-label">How you rated</span>${cols(x.ratingDist.map((q) => ({ label: String(q.score), n: q.count, title: `${q.score}/10 · ${q.count}` })), { hi: x.ratingDist.reduce((bi, q, i, a) => (q.count > a[bi].count ? i : bi), 0) })}
+          <span class="tiny">${n0(x.ratedCount)} ratings · average <b>${t.avgRating ?? '—'}</b>${x.ratingDist.length ? ` · your most-given score: <b>${[...x.ratingDist].sort((a, b) => b.count - a.count)[0].score}</b>` : ''}</span></div>` : ''}
+      </section>
+      <section class="wr-grid">
+        <div class="wr-block"><span class="wr-label">Days of the week</span>${hbars(wdRows)}</div>
+        ${r.when.timed ? `<div class="wr-block"><span class="wr-label">Time of day</span>${cols(hourRows, { hi: r.when.busiestHour })}<span class="tiny">Busiest around ${String(r.when.busiestHour).padStart(2, '0')}:00${rec.lateNight ? ` · ${n0(rec.lateNight)} watches after midnight 🌙` : ''}</span></div>` : ''}
+      </section>
+      <section class="wr-block"><span class="wr-label">Records</span>
+        <div class="wr-records">
+          ${rec.bigDay ? `<div class="wr-rec"><span class="tiny">Biggest day</span><b>${esc(fmtDate(rec.bigDay.date))}</b><span class="tiny">${esc(hrs(rec.bigDay.minutes))} · ${n0(rec.bigDay.count)} watch${rec.bigDay.count === 1 ? '' : 'es'}${rec.bigDay.titles?.length ? ` · ${rec.bigDay.titles.slice(0, 2).map((q) => esc(q.name)).join(', ')}` : ''}</span></div>` : ''}
+          ${rec.binge && rec.binge.count > 1 ? `<div class="wr-rec"><span class="tiny">Biggest binge</span><b>${n0(rec.binge.count)} episodes</b><span class="tiny">${esc(rec.binge.name)} · ${esc(fmtDate(rec.binge.date))}</span></div>` : ''}
+          ${r.streak?.days ? `<div class="wr-rec"><span class="tiny">Longest streak</span><b>${n0(r.streak.days)} days</b><span class="tiny">${esc(fmtDate(r.streak.start))} – ${esc(fmtDate(r.streak.end))}</span></div>` : ''}
+          ${rec.longestFilm ? `<div class="wr-rec"><span class="tiny">Longest film</span><b>${esc(fmtMins(rec.longestFilm.runtime))}</b><span class="tiny">${esc(rec.longestFilm.name)}</span></div>` : ''}
+          ${rec.oldestFilm ? `<div class="wr-rec"><span class="tiny">Oldest film</span><b>${esc(rec.oldestFilm.year)}</b><span class="tiny">${esc(rec.oldestFilm.name)}</span></div>` : ''}
+          ${x.rewatches != null ? `<div class="wr-rec"><span class="tiny">Rewatches</span><b>${n0(x.rewatches)}</b><span class="tiny">old favourites revisited</span></div>` : ''}
+        </div></section>
+      ${x.discoveries?.count ? `<section class="wr-block"><span class="wr-label">New to you</span>
+        <p class="wr-say"><b>${n0(x.discoveries.count)}</b> titles you’d never logged before: ${n0(x.discoveries.films)} film${x.discoveries.films === 1 ? '' : 's'} and ${n0(x.discoveries.shows)} show${x.discoveries.shows === 1 ? '' : 's'}.</p>
+        ${x.discoveries.best.length ? `<span class="tiny">Your best new finds</span><div class="strip">${x.discoveries.best.map((it) => `<a class="card-title" href="#/saved/${esc(it.id)}">${poster(it)}<div class="name">${esc(it.name)}</div><div class="meta">★ ${it.rating}</div></a>`).join('')}</div>` : ''}</section>` : ''}
+      ${x.languages?.length ? `<section class="wr-grid">
+        <div class="wr-block"><span class="wr-label">Languages · ${n0(x.languageCount)}</span>${hbars(x.languages.map((q) => ({ label: q.name, n: q.n })))}</div>
+        ${x.countries?.length ? `<div class="wr-block"><span class="wr-label">Countries · ${n0(x.countryCount)}</span>${hbars(x.countries.map((q) => ({ label: regionName(q.k), n: q.n })))}<a class="tiny" href="#/map">See your world map</a></div>` : ''}
+      </section>` : ''}
+      ${x.decades?.length ? `<section class="wr-block"><span class="wr-label">When they were made</span>${cols(x.decades.map((q) => ({ label: q.k.replace(/^(\d\d)(\d\d)s$/, '’$2s'), n: q.n, title: `${q.k} · ${q.n}` })))}<span class="tiny">Different titles by decade of release</span></section>` : ''}
+      ${x.moods?.length ? `<section class="wr-block"><span class="wr-label">How it made you feel</span>${hbars(x.moods.map((q) => { const m = moodOf(q.k); return { label: m ? `${m.e} ${m.label}` : q.k, n: q.n }; }))}</section>` : ''}
+      ${x.milestones?.length ? `<section class="wr-block"><span class="wr-label">Milestones</span><div class="wr-miles">${x.milestones.map((q) => `<a class="wr-mile" href="#/saved/${esc(q.id)}"><b>${q.n === 1 ? 'First ever' : `#${n0(q.n)}`}</b><span>${esc(q.name)}${epText(q)}</span><span class="tiny">${esc(fmtDate(q.watched_on))}</span></a>`).join('')}</div></section>` : ''}
       <section class="wr-grid">
         <div class="wr-block wr-fact"><span class="wr-label">Top genre</span><b>${esc(r.topGenres[0]?.name || '—')}</b><span class="tiny">${r.topGenres.slice(1, 4).map((g) => esc(g.name)).join(' · ')}</span></div>
         <div class="wr-block wr-fact"><span class="wr-label">Busiest month</span><b>${bm ? months[bm.i] : '—'}</b><span class="tiny">${bm ? esc(fmtMins(bm.minutes)) : ''}</span></div>

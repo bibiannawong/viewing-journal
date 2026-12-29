@@ -33,18 +33,38 @@ const routes = [
 ];
 
 let renderSeq = 0;
-async function render({ keepScroll = false } = {}) {
+// Menu tabs are kept as they were when you left them (same scroll position, nothing rebuilt), as long as
+// nothing in your journal has changed since. Anything else is built fresh each time.
+const KEEP = /^\/(history|lists|recap|fun|search)?$/;
+const kept = new Map();
+let shownKey = null;
+const nextPaint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+async function render({ keepScroll = false, fromNav = false } = {}) {
   const raw = location.hash.replace(/^#/, '') || '/';
   const [path, qs] = raw.split('?');
   ctx.query = Object.fromEntries(new URLSearchParams(qs || ''));
   const hit = routes.map(([re, nav, fn]) => ({ m: re.exec(path), nav, fn })).find((r) => r.m) || { m: [], nav: 'home', fn: (v) => homeView(v, ctx) };
   $$('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === hit.nav));
-  document.title = 'Viewing Journal';
   const y = scrollY;
   const cur = $('#view');
-  const fresh = cur.cloneNode(false);
-  cur.replaceWith(fresh);
   const my = ++renderSeq;
+  // Remember the page you are leaving, if it is a menu tab.
+  if (shownKey && KEEP.test(shownKey.split('?')[0]) && cur.childElementCount) kept.set(shownKey, { el: cur, y, ver: store.version(), at: Date.now(), day: new Date().toDateString(), title: document.title });
+  const back = !keepScroll && KEEP.test(path) && kept.get(raw);
+  if (back && back.ver === store.version() && back.day === new Date().toDateString() && Date.now() - back.at < 15 * 60e3) {
+    cur.replaceWith(back.el);
+    shownKey = raw;
+    document.title = back.title;
+    scrollTo(0, back.y);
+    return;
+  }
+  kept.delete(raw);
+  // Let the tapped tab light up before the new page is built.
+  if (fromNav) { await nextPaint(); if (my !== renderSeq) return; }
+  document.title = 'Viewing Journal';
+  const fresh = cur.cloneNode(false);
+  $('#view').replaceWith(fresh);
+  shownKey = raw;
   try {
     await hit.fn(fresh, hit.m);
   } catch (e) {
@@ -113,7 +133,16 @@ async function start() {
   setTimeout(() => api.repairMixups().then((r) => { if (r?.moved) toast(`Fixed ${r.moved} watches that were filed under the wrong film or show`); }).catch(() => {}), 4000);
 }
 
-window.addEventListener('hashchange', () => { closeAllSheets(); render(); });
+window.addEventListener('hashchange', () => { closeAllSheets(); render({ fromNav: true }); });
+// Menu: light up at the touch, and tapping the tab you're already on scrolls back to the top.
+document.addEventListener('pointerdown', (e) => {
+  const a = e.target.closest('.nav a[data-nav]');
+  if (a) $$('[data-nav]').forEach((x) => x.classList.toggle('on', x === a));
+});
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('.nav a[data-nav]');
+  if (a && a.getAttribute('href') === (location.hash || '#/')) { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); }
+});
 window.addEventListener('vj:changed', () => { if (!$('#app').hidden) render({ keepScroll: true }); });
 // Changes from another device: refresh the screen, unless you're in the middle of something.
 window.addEventListener('vj:remote', () => {

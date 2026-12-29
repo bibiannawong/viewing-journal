@@ -8,7 +8,7 @@ import { tmdbProxyFetch } from './catalog/proxy.js';
 import { computeRecap } from './logic/recap.js';
 import { parseImportText } from './logic/importer.js';
 import { computeTracking, computeGlance } from './logic/tracking.js';
-import { computeBadges, computeRewatches, computeCountries, computeTaste, computeMoods, monthChallenges, pickFilter, MOOD_KEYS } from './logic/fun.js';
+import { computeBadges, computeRewatches, computeCountries, computeTaste, computeMoods, monthChallenges, allMonthChallenges, pickFilter, MOOD_KEYS } from './logic/fun.js';
 
 const ROLES = ['cast', 'director', 'writer', 'creator'];
 const WATCHLIST_ID = 'watchlist';
@@ -527,12 +527,8 @@ function challengeHistory() {
     const swaps = settingGet('challenge_swaps') || {};
     const wl = watchlistIds();
     const out = [];
-    let [y, m] = first.slice(0, 7).split('-').map(Number);
-    while (`${y}-${String(m).padStart(2, '0')}` <= now) {
-      const ym = `${y}-${String(m).padStart(2, '0')}`;
-      const r = monthChallenges(rows, ym, { swapped: swaps[ym] || [], watchlistIds: wl });
-      r.challenges.forEach((c) => out.push({ ym, ...c }));
-      m++; if (m > 12) { m = 1; y++; }
+    for (const r of allMonthChallenges(rows, first.slice(0, 7), now, { swapsFor: (ym) => swaps[ym] || [], watchlistIds: wl })) {
+      r.challenges.forEach((c) => out.push({ ym: r.ym, ...c }));
     }
     return out;
   });

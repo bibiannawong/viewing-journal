@@ -1,6 +1,6 @@
 import { api } from './api.js';
-import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, epLabel, typeLabel, titleHref, personHref, debounce, toast, sheet, today as todayISO, origLine, downloadBackup } from './ui.js';
-import { openLog, openSearch, openListPicker, openCreditsEditor, toggleWatchlist, changed } from './sheets.js';
+import { esc, $, $$, poster, avatar, icon, fmtDate, fmtMins, epLabel, typeLabel, titleHref, personHref, debounce, toast, sheet, today as todayISO, nowTime, origLine, downloadBackup } from './ui.js';
+import { openLog, openSearch, openListPicker, openCreditsEditor, toggleWatchlist, changed, snapshotOf, openQuickRate } from './sheets.js';
 import { moodOf } from './logic/fun.js';
 import { announceBadges } from './celebrate.js';
 
@@ -314,14 +314,16 @@ export async function titleView(view, ctx, { ref, savedId }) {
         </div>
       </div>
     </section>
+    ${d.media_type === 'tv' && seasons.length ? '<section class="cont" id="cont" aria-live="polite"></section>' : ''}
     ${d.overview ? `<p class="overview" style="margin-top:22px">${esc(d.overview)}</p>` : ''}
     <section class="section" id="wtw" hidden></section>
-    ${watches.length ? `<section class="section"><div class="spread"><h2>Your watches</h2></div><div class="stubs" id="mine">${watches.map((w) => stubRow({ ...w, title: { ...d, id: title?.id } })).join('')}</div></section>` : ''}
-    ${d.media_type === 'tv' && seasons.length ? `<section class="section"><div class="spread"><h2>Episodes</h2>
+    <section class="section" id="minesec" ${watches.length ? '' : 'hidden'}><div class="spread"><h2>Your watches</h2></div><div class="stubs" id="mine">${watches.map((w) => stubRow({ ...w, title: { ...d, id: title?.id } })).join('')}</div></section>
+    ${d.media_type === 'tv' && seasons.length ? `<section class="section" id="epsec"><div class="spread"><h2>Episodes</h2>
         <div class="row" style="gap:6px"><button class="btn small" data-markseason type="button">${icon('check')} Mark season watched</button>
         ${title?.id ? `<button class="btn small ghost" data-track type="button">${title.hide_upnext ? 'Show in Up next' : 'Stop tracking'}</button>` : ''}</div></div>
       ${title?.hide_upnext ? '<p class="tiny" style="margin:-4px 0 10px">Hidden from Up next and the schedule.</p>' : ''}
-      <div class="chips" id="seasons">${seasons.map((s, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-season="${s.number}" type="button">${esc(s.name || `Season ${s.number}`)}</button>`).join('')}</div>
+      <div class="show-prog" id="prog"></div>
+      <div class="chips" id="seasons">${seasons.map((s) => `<button class="chip" data-season="${s.number}" type="button">${esc(s.name || `Season ${s.number}`)}<span class="cnt"></span></button>`).join('')}</div>
       <div class="episodes" id="eps" style="margin-top:12px"></div></section>` : ''}
     <section class="section"><div class="spread"><h2>Cast &amp; crew</h2><button class="btn small" data-credits type="button">${icon('edit')} Edit</button></div>
       ${groups.map(([label, list, role]) => `<h3 class="group-title">${esc(label)}</h3><div class="people">${list.map(personTile).join('')}${list.length ? '' : `<button class="person add" data-addrole="${role}" type="button" style="background:none;border:0;cursor:pointer;color:inherit"><span class="avatar">+</span><span class="n">Add</span><span class="c">Not in catalogue</span></button>`}</div>`).join('')}
@@ -331,26 +333,119 @@ export async function titleView(view, ctx, { ref, savedId }) {
   const mine = () => watches.map((w) => ({ ...w, title: { ...d, id: title?.id, ref: tRef, source: title?.source || details?.source } }));
   bindStubs(view, mine);
 
+  // ---- Episodes: one tap to log, progress, and what's next
   let curSeason = null, curEps = [];
+  let tid = title?.id || null;
+  const epCache = new Map();
+  const isTV = d.media_type === 'tv' && seasons.length;
+  const regular = seasons.filter((x) => x.number > 0).length ? seasons.filter((x) => x.number > 0) : seasons;
+  const seenKey = (sn, en) => `${sn}:${en}`;
+  const seen = () => new Set(watches.filter((w) => w.episode != null).map((w) => seenKey(w.season, w.episode)));
+  const lastSeenOf = (sn, en) => watches.filter((w) => w.season === sn && w.episode === en).sort((a, b) => (a.watched_on < b.watched_on ? 1 : -1))[0];
+  const loadSeason = async (n) => { if (!epCache.has(n)) epCache.set(n, (await api.season(tRef, n)).episodes); return epCache.get(n); };
+  const countIn = (n, set = seen()) => [...set].filter((k) => +k.split(':')[0] === n).length;
+  /** The first episode after the furthest one you've logged (regular seasons only), or S1E1. */
+  function nextUp() {
+    const s0 = seen();
+    const done = watches.filter((w) => w.episode != null && regular.some((x) => x.number === w.season));
+    const last = done.sort((a, b) => a.season - b.season || a.episode - b.episode).pop();
+    const startIdx = last ? regular.findIndex((x) => x.number === last.season) : 0;
+    for (let i = Math.max(0, startIdx); i < regular.length; i++) {
+      const sn = regular[i].number, from = last && i === startIdx ? last.episode + 1 : 1;
+      for (let en = from; en <= (regular[i].episode_count || 0); en++) if (!s0.has(seenKey(sn, en))) return { season: sn, episode: en, started: !!last };
+    }
+    return null;
+  }
+  function paintProgress() {
+    if (!isTV) return;
+    const s0 = seen();
+    $$('#seasons .chip', view).forEach((c) => {
+      const n = +c.dataset.season, sx = seasons.find((x) => x.number === n), have = countIn(n, s0);
+      const total = sx?.episode_count || 0;
+      c.classList.toggle('complete', !!total && have >= total);
+      $('.cnt', c).textContent = have ? (total && have >= total ? ' ✓' : ` ${have}/${total || '?'}`) : '';
+    });
+    const total = regular.reduce((n, x) => n + (x.episode_count || 0), 0);
+    const have = regular.reduce((n, x) => n + Math.min(countIn(x.number, s0), x.episode_count || 0), 0);
+    const pct = total ? Math.round((have / total) * 100) : 0;
+    $('#prog', view).innerHTML = have ? `<div class="prog-bar"><span style="width:${pct}%"></span></div><span class="tiny"><b>${have}</b> of ${total} episodes · ${pct}%</span>` : '';
+  }
+  async function paintCont() {
+    const box = $('#cont', view);
+    if (!box) return;
+    const nx = nextUp();
+    if (!nx) {
+      box.innerHTML = countIn(regular[0]?.number) ? `<div class="cont-card done"><div><div class="tiny">All caught up</div><div class="cont-ep">You’ve logged every episode so far 🎉</div></div></div>` : '';
+      return;
+    }
+    box.innerHTML = `<div class="cont-card"><div class="cont-txt"><div class="tiny">${nx.started ? 'Next up' : 'Start watching'}</div><div class="cont-ep">S${nx.season} E${nx.episode}</div></div></div>`;
+    let ep = null;
+    try { ep = (await loadSeason(nx.season)).find((e) => e.episode === nx.episode); } catch { /* show without details */ }
+    if (!view.isConnected) return;
+    const future = ep?.airdate && ep.airdate > todayISO();
+    box.innerHTML = `<div class="cont-card">
+      <button class="cont-txt" data-open="${nx.season}|${nx.episode}" type="button"><span class="tiny">${future ? 'Coming next' : nx.started ? 'Next up' : 'Start watching'}</span>
+        <span class="cont-ep">S${nx.season} E${nx.episode}${ep?.name ? ` · ${esc(ep.name)}` : ''}</span>
+        <span class="tiny">${esc([ep?.airdate ? (future ? `Airs ${fmtDate(ep.airdate)}` : fmtDate(ep.airdate)) : '', ep?.runtime ? fmtMins(ep.runtime) : ''].filter(Boolean).join(' · '))}</span></button>
+      ${future ? '' : `<button class="btn primary cont-tick" data-quick="${nx.season}|${nx.episode}" type="button">${icon('check')} Watched</button>`}</div>`;
+  }
+  function epRow(n, e, s0, nx) {
+    const isSeen = s0.has(seenKey(n, e.episode));
+    const future = e.airdate && e.airdate > todayISO();
+    const last = isSeen ? lastSeenOf(n, e.episode) : null;
+    const isNext = nx && nx.season === n && nx.episode === e.episode;
+    const label = `S${n} E${e.episode}`;
+    return `<div class="ep ${isSeen ? 'seen' : ''} ${isNext ? 'next' : ''}" data-row="${n}|${e.episode}">
+      <button class="ep-tick" data-quick="${n}|${e.episode}" type="button" aria-pressed="${isSeen}" ${future ? 'disabled' : ''}
+        aria-label="${isSeen ? `${label} watched. Log it again` : future ? `${label} hasn’t aired yet` : `Mark ${label} watched`}">${icon('check')}</button>
+      <div class="ep-main"><button class="ep-name" data-open="${n}|${e.episode}" type="button"><span class="ep-no">E${e.episode}</span> ${esc(e.name || `Episode ${e.episode}`)}${isNext ? ' <span class="tag-next">Next</span>' : ''}</button>
+        <div class="tiny">${esc([e.airdate ? (future ? `Airs ${fmtDate(e.airdate)}` : fmtDate(e.airdate)) : '', e.runtime ? fmtMins(e.runtime) : ''].filter(Boolean).join(' · '))}${last ? ` · <span class="ok-txt">watched ${esc(fmtDate(last.watched_on))}${last.rating ? ` · ★ ${last.rating}` : ''}</span>` : ''}</div>
+        ${e.overview ? `<p class="ep-ov" data-ov>${esc(e.overview)}</p>` : ''}</div></div>`;
+  }
   async function showSeason(n) {
     const box = $('#eps', view);
-    box.innerHTML = '<div class="loading">Loading episodes…</div>';
+    $$('#seasons .chip', view).forEach((c) => c.classList.toggle('on', +c.dataset.season === n));
+    if (!epCache.has(n)) box.innerHTML = '<div class="loading">Loading episodes…</div>';
     try {
-      const { episodes } = await api.season(tRef, n);
+      const episodes = await loadSeason(n);
+      if (!view.isConnected) return;
       curSeason = n; curEps = episodes;
-      box.innerHTML = episodes.map((e) => {
-        const seen = seenEps.has(`${n}:${e.episode}`);
-        return `<div class="ep ${seen ? 'seen' : ''}"><span class="no">${e.episode}</span><div><div style="font-weight:700;line-height:1.25">${esc(e.name || `Episode ${e.episode}`)}</div><div class="tiny">${esc([e.airdate ? fmtDate(e.airdate) : '', e.runtime ? fmtMins(e.runtime) : ''].filter(Boolean).join(' · '))}${seen ? ' · watched' : ''}</div>${e.overview ? `<p class="ep-ov" data-ov>${esc(e.overview)}</p>` : ''}</div>
-          <button class="btn small ${seen ? '' : 'primary'}" data-ep="${e.episode}" data-s="${n}" type="button">${seen ? 'Again' : 'Log'}</button></div>`;
-      }).join('') || '<p class="muted">No episode list available.</p>';
+      const s0 = seen(), nx = nextUp();
+      box.innerHTML = episodes.map((e) => epRow(n, e, s0, nx)).join('') || '<p class="muted">No episode list available.</p>';
     } catch (err) { box.innerHTML = `<div class="err">${esc(err.message)}</div>`; }
   }
-  if (seasons.length && d.media_type === 'tv') {
-    // Open on the season of your next unwatched episode, if you've started.
-    const lastSeen = watches.filter((w) => w.episode != null).sort((a, b) => a.season - b.season || a.episode - b.episode).pop();
-    const start = lastSeen && seasons.some((x) => x.number === lastSeen.season) ? lastSeen.season : seasons[0].number;
-    $$('#seasons .chip', view).forEach((c) => c.classList.toggle('on', +c.dataset.season === start));
-    showSeason(start);
+  /** Repaint everything that depends on your watches, without reloading the page. */
+  function refreshLocal() {
+    paintProgress(); paintCont();
+    if (curSeason != null) showSeason(curSeason);
+    const mine = $('#mine', view), sec = $('#minesec', view);
+    if (mine) { mine.innerHTML = watches.map((w) => stubRow({ ...w, title: { ...d, id: tid } })).join(''); sec.hidden = !watches.length; }
+  }
+  async function quickLog(sn, en, btn) {
+    if (btn) btn.disabled = true;
+    let ep = null;
+    try { ep = (await loadSeason(sn)).find((e) => e.episode === en); } catch { /* log without the name */ }
+    try {
+      const body = { ...(tid ? { title_id: tid } : { ref: tRef, snapshot: snapshotOf(d) }), season: sn, episode: en, episode_name: ep?.name || null,
+        ...(ep?.runtime ? { runtime: ep.runtime } : {}), watched_on: todayISO(), watched_time: nowTime() };
+      const { watch: w } = await api.addWatch(body);
+      tid = w.title_id || w.title?.id || tid;
+      watches.unshift(w);
+      refreshLocal();
+      const label = `S${sn} E${en}`;
+      toast(`Logged ${label}${ep?.name ? ` · ${ep.name}` : ''}`, { actions: [
+        { label: 'Undo', onAction: async () => { try { await api.delWatch(w.id); const i = watches.findIndex((x) => x.id === w.id); if (i >= 0) watches.splice(i, 1); refreshLocal(); } catch (err) { toast(err.message, { bad: true }); } } },
+        { label: 'Rate', onAction: () => openQuickRate(w, `${d.name} ${label}`, (r) => { w.rating = r; refreshLocal(); }) },
+      ] });
+      setTimeout(announceBadges, 900);
+    } catch (err) { toast(err.message, { bad: true }); if (btn) btn.disabled = false; }
+  }
+  if (isTV) {
+    // Open on the season you're up to (Specials only if that's all you've watched).
+    const nx = nextUp();
+    const lastAny = watches.filter((w) => w.episode != null).sort((a, b) => a.season - b.season || a.episode - b.episode).pop();
+    const start = nx?.season ?? (lastAny && seasons.some((x) => x.number === lastAny.season) ? lastAny.season : regular[regular.length - 1]?.number ?? seasons[0].number);
+    paintProgress(); paintCont(); showSeason(start);
   }
   if (tRef && tRef.startsWith('tmdb:')) {
     api.providers(tRef).then(({ providers: pr }) => {
@@ -408,11 +503,18 @@ export async function titleView(view, ctx, { ref, savedId }) {
     const ar = e.target.closest('[data-addrole]');
     if (ar) openCreditsEditor({ ...target, credits, focusRole: ar.dataset.addrole });
     const sb = e.target.closest('[data-season]');
-    if (sb) { $$('#seasons .chip', view).forEach((c) => c.classList.toggle('on', c === sb)); showSeason(+sb.dataset.season); }
+    if (sb) { showSeason(+sb.dataset.season); return; }
     const ov = e.target.closest('[data-ov]');
     if (ov) { ov.classList.toggle('open'); return; }
-    const ep = e.target.closest('[data-ep]');
-    if (ep) openLog({ ...target, preset: { season: +ep.dataset.s, episode: +ep.dataset.ep } });
+    const q = e.target.closest('[data-quick]');
+    if (q) {
+      const [sn, en] = q.dataset.quick.split('|').map(Number);
+      if (seen().has(seenKey(sn, en))) openLog({ ...target, title_id: tid, preset: { season: sn, episode: en, rewatch: true } });
+      else quickLog(sn, en, q);
+      return;
+    }
+    const op = e.target.closest('[data-open]');
+    if (op) { const [sn, en] = op.dataset.open.split('|').map(Number); openLog({ ...target, title_id: tid, preset: { season: sn, episode: en } }); }
   });
 }
 
